@@ -9,6 +9,7 @@ import {
   parseStudentOptionIndices, 
   evaluateQuestionAnswer 
 } from '../utils/questionEvaluation';
+import { resolveQuestionMarking, roundScore } from '../utils/markingUtils';
 
 interface ReportScreenProps {
   exam: Exam;
@@ -35,16 +36,25 @@ export default function ReportScreen({
   const [showMobileReviewGrid, setShowMobileReviewGrid] = useState(false);
 
   const normalizeSubject = (subj?: string | null): string => {
-    if (!subj) return 'Physics';
-    const lower = subj.toLowerCase().trim();
-    if (lower.includes('math')) return 'Mathematics';
-    if (lower.includes('chem')) return 'Chemistry';
-    if (lower.includes('phy')) return 'Physics';
-    return subj.charAt(0).toUpperCase() + subj.slice(1);
+    if (!subj || !subj.trim()) return exam.subjects?.[0] || 'General';
+    const trimmed = subj.trim();
+    const lower = trimmed.toLowerCase();
+    const configuredMatch = exam.subjects?.find((s) => s.toLowerCase() === lower);
+    if (configuredMatch) return configuredMatch;
+    if (lower.includes('math')) {
+      return exam.subjects?.find((s) => s.toLowerCase().includes('math')) || 'Mathematics';
+    }
+    if (lower.includes('chem')) {
+      return exam.subjects?.find((s) => s.toLowerCase().includes('chem')) || 'Chemistry';
+    }
+    if (lower.includes('phy')) {
+      return exam.subjects?.find((s) => s.toLowerCase().includes('phy')) || 'Physics';
+    }
+    return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
   };
 
   // Local state to store fetched full questions
-  const [fullQuestions, setFullQuestions] = useState<Record<string | number, { correctOption: number, solution: string, diagrams?: string, answerText?: string, text?: string, options?: string[], estimatedTimeSeconds?: number, subject?: string, type?: string }>>({});
+  const [fullQuestions, setFullQuestions] = useState<Record<string | number, { correctOption: number, solution: string, diagrams?: string, answerText?: string, text?: string, options?: string[], estimatedTimeSeconds?: number, subject?: string, type?: string, positiveMarks?: number, negativeMarks?: number }>>({});
 
   const selectedQuestion = exam.questions[selectedSolutionIndex];
   const currentFullQ = fullQuestions[selectedQuestion?.id];
@@ -94,7 +104,9 @@ export default function ReportScreen({
               options: parsedOptions,
               estimatedTimeSeconds: fullQ.estimated_time_seconds ?? fullQ.estimatedTimeSeconds,
               subject: fullQ.subject,
-              type: fullQ.question_type || fullQ.type || selectedQuestion.type
+              type: fullQ.question_type || fullQ.type || selectedQuestion.type,
+              positiveMarks: fullQ.positive_marks,
+              negativeMarks: fullQ.negative_marks
             }
           }));
         }
@@ -108,47 +120,60 @@ export default function ReportScreen({
   // Helper stats
   const totalQuestions = exam.questions.length;
 
-  // Calculate counts
+  // Calculate counts dynamically across the exam's subjects
   let correctCount = 0;
   let incorrectCount = 0;
   let unattemptedCount = 0;
-  let physicsScore = 0;
-  let chemistryScore = 0;
-  let mathematicsScore = 0;
 
-  let physicsTotal = 0;
-  let chemistryTotal = 0;
-  let mathematicsTotal = 0;
+  const baseSubjects = exam.subjects && exam.subjects.length > 0
+    ? exam.subjects
+    : Array.from(new Set(exam.questions.map((q) => normalizeSubject(q.subject)).filter(Boolean)));
+  const orderedSubjects = baseSubjects.length > 0 ? baseSubjects : ['Physics', 'Chemistry', 'Mathematics'];
 
-  let physicsTime = 0;
-  let chemistryTime = 0;
-  let mathematicsTime = 0;
+  const subjectStats = new Map<string, { score: number; total: number; timeSpent: number }>();
+  orderedSubjects.forEach((s) => {
+    subjectStats.set(s, { score: 0, total: 0, timeSpent: 0 });
+  });
+
+  let computedTotalTime = 0;
+  let computedObtained = 0;
+  let computedMaxScore = 0;
 
   exam.questions.forEach((q) => {
     const chosen = session.answers[q.id];
-    const qType = fullQuestions[q.id]?.type ?? q.type;
-    const ansText = fullQuestions[q.id]?.answerText ?? q.correctAnswerText;
-    const correctOpt = fullQuestions[q.id]?.correctOption ?? q.correctOption;
+    const fullQ = fullQuestions[q.id];
+    const qType = fullQ?.type ?? q.type;
+    const ansText = fullQ?.answerText ?? q.correctAnswerText;
+    const correctOpt = fullQ?.correctOption ?? q.correctOption;
     const { isAttempted, isCorrect } = evaluateQuestionAnswer(qType, chosen, correctOpt, ansText);
+    const { positiveMarks, negativeMarks } = resolveQuestionMarking(fullQ ?? q, exam);
 
     const normSubj = normalizeSubject(q.subject);
     const timeSpent = session.timeSpent[q.id] || 0;
-    if (normSubj === 'Physics') { physicsTotal += 4; physicsTime += timeSpent; }
-    else if (normSubj === 'Chemistry') { chemistryTotal += 4; chemistryTime += timeSpent; }
-    else if (normSubj === 'Mathematics') { mathematicsTotal += 4; mathematicsTime += timeSpent; }
+    computedTotalTime += timeSpent;
+
+    const existingKey = Array.from(subjectStats.keys()).find(
+      (k) => k.toLowerCase() === normSubj.toLowerCase()
+    ) || normSubj;
+
+    if (!subjectStats.has(existingKey)) {
+      subjectStats.set(existingKey, { score: 0, total: 0, timeSpent: 0 });
+    }
+    const stat = subjectStats.get(existingKey)!;
+    stat.total += positiveMarks;
+    stat.timeSpent += timeSpent;
+    computedMaxScore += positiveMarks;
 
     if (!isAttempted) {
       unattemptedCount++;
     } else if (isCorrect) {
       correctCount++;
-      if (normSubj === 'Physics') physicsScore += 4;
-      else if (normSubj === 'Chemistry') chemistryScore += 4;
-      else if (normSubj === 'Mathematics') mathematicsScore += 4;
+      stat.score += positiveMarks;
+      computedObtained += positiveMarks;
     } else {
       incorrectCount++;
-      if (normSubj === 'Physics') physicsScore -= 1;
-      else if (normSubj === 'Chemistry') chemistryScore -= 1;
-      else if (normSubj === 'Mathematics') mathematicsScore -= 1;
+      stat.score -= negativeMarks;
+      computedObtained -= negativeMarks;
     }
   });
 
@@ -158,8 +183,8 @@ export default function ReportScreen({
     unattemptedCount = session.reportStats.unattemptedCount;
   }
 
-  const totalObtained = session.score ?? (correctCount * 4 - incorrectCount * 1);
-  const maxScore = totalQuestions * 4;
+  const totalObtained = roundScore(session.score ?? computedObtained);
+  const maxScore = roundScore(session.totalMarks ?? computedMaxScore);
   const accuracy = (correctCount + incorrectCount) > 0
     ? Math.round((correctCount / (correctCount + incorrectCount)) * 100)
     : 0;
@@ -171,13 +196,12 @@ export default function ReportScreen({
     return `${m}m ${s}s`;
   };
 
-  const subjectTimes: Record<string, number> = {
-    'Physics': physicsTime,
-    'Chemistry': chemistryTime,
-    'Mathematics': mathematicsTime
-  };
+  const subjectTimes: Record<string, number> = {};
+  subjectStats.forEach((val, key) => {
+    subjectTimes[key] = val.timeSpent;
+  });
 
-  let finalTotalTime = physicsTime + chemistryTime + mathematicsTime;
+  let finalTotalTime = computedTotalTime;
   if (session.reportStats && session.reportStats.totalTimeSpent !== undefined && session.reportStats.totalTimeSpent > 0) {
     finalTotalTime = session.reportStats.totalTimeSpent;
   }
@@ -194,11 +218,18 @@ export default function ReportScreen({
       }));
     }
 
-    return [
-      { subject: 'Physics', score: Math.max(0, physicsScore), total: physicsTotal || 1, timeSpent: physicsTime, fraction: physicsTotal > 0 ? Math.max(0, physicsScore) / physicsTotal : 0.1 },
-      { subject: 'Chemistry', score: Math.max(0, chemistryScore), total: chemistryTotal || 1, timeSpent: chemistryTime, fraction: chemistryTotal > 0 ? Math.max(0, chemistryScore) / chemistryTotal : 0.1 },
-      { subject: 'Mathematics', score: Math.max(0, mathematicsScore), total: mathematicsTotal || 1, timeSpent: mathematicsTime, fraction: mathematicsTotal > 0 ? Math.max(0, mathematicsScore) / mathematicsTotal : 0.1 }
-    ].map(item => ({ ...item, fraction: Math.max(0.1, Math.min(1.0, item.fraction)) }));
+    return Array.from(subjectStats.entries()).map(([subject, stat]) => {
+      const roundedScore = Math.max(0, roundScore(stat.score));
+      const roundedTotal = roundScore(stat.total);
+      const fraction = roundedTotal > 0 ? roundedScore / roundedTotal : 0.1;
+      return {
+        subject,
+        score: roundedScore,
+        total: roundedTotal || 1,
+        timeSpent: stat.timeSpent,
+        fraction: Math.max(0.1, Math.min(1.0, fraction)),
+      };
+    });
   };
 
   const radarDataPoints = getRadarData();
@@ -756,27 +787,41 @@ export default function ReportScreen({
                   </div>
 
                   <div className="shrink-0 text-right">
-                    {session.answers[selectedQuestion.id] === undefined ? (
-                      <div className="flex flex-col items-center justify-center bg-slate-100 dark:bg-[#252b3b] border border-slate-200 dark:border-slate-700 px-3 py-1 rounded-lg text-slate-600 dark:text-slate-300 shadow-sm">
-                        <span className="font-bold text-xs uppercase tracking-wide">Unattempted</span>
-                        <span className="font-semibold text-[10px]">+0 Marks</span>
-                      </div>
-                    ) : evaluateQuestionAnswer(
+                    {(() => {
+                      const qMarking = resolveQuestionMarking(currentFullQ ?? selectedQuestion, exam);
+                      const posLabel = `+${qMarking.positiveMarks} ${qMarking.positiveMarks === 1 ? 'Mark' : 'Marks'}`;
+                      const negLabel = qMarking.negativeMarks > 0
+                        ? `-${qMarking.negativeMarks} ${qMarking.negativeMarks === 1 ? 'Mark' : 'Marks'}`
+                        : '0 Marks';
+
+                      if (session.answers[selectedQuestion.id] === undefined) {
+                        return (
+                          <div className="flex flex-col items-center justify-center bg-slate-100 dark:bg-[#252b3b] border border-slate-200 dark:border-slate-700 px-3 py-1 rounded-lg text-slate-600 dark:text-slate-300 shadow-sm">
+                            <span className="font-bold text-xs uppercase tracking-wide">Unattempted</span>
+                            <span className="font-semibold text-[10px]">+0 Marks</span>
+                          </div>
+                        );
+                      }
+                      if (evaluateQuestionAnswer(
                         currentFullQ?.type ?? selectedQuestion.type,
                         session.answers[selectedQuestion.id],
                         actualCorrectOption,
                         currentFullQ?.answerText ?? selectedQuestion.correctAnswerText
-                      ).isCorrect ? (
-                      <div className="flex flex-col items-center justify-center bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-3 py-1 rounded-lg text-emerald-700 dark:text-emerald-400 shadow-sm">
-                        <span className="font-bold text-xs uppercase tracking-wide">Correct</span>
-                        <span className="font-bold text-[10px] text-emerald-600 dark:text-emerald-400">+4 Marks</span>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-center justify-center bg-red-50 dark:bg-rose-950/60 border border-red-200 dark:border-rose-800 px-3 py-1 rounded-lg text-red-700 dark:text-rose-400 shadow-sm">
-                        <span className="font-bold text-xs uppercase tracking-wide">Incorrect</span>
-                        <span className="font-bold text-[10px] text-red-600 dark:text-rose-400">-1 Mark</span>
-                      </div>
-                    )}
+                      ).isCorrect) {
+                        return (
+                          <div className="flex flex-col items-center justify-center bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-3 py-1 rounded-lg text-emerald-700 dark:text-emerald-400 shadow-sm">
+                            <span className="font-bold text-xs uppercase tracking-wide">Correct</span>
+                            <span className="font-bold text-[10px] text-emerald-600 dark:text-emerald-400">{posLabel}</span>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="flex flex-col items-center justify-center bg-red-50 dark:bg-rose-950/60 border border-red-200 dark:border-rose-800 px-3 py-1 rounded-lg text-red-700 dark:text-rose-400 shadow-sm">
+                          <span className="font-bold text-xs uppercase tracking-wide">Incorrect</span>
+                          <span className="font-bold text-[10px] text-red-600 dark:text-rose-400">{negLabel}</span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

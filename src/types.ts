@@ -1,4 +1,4 @@
-export type Subject = 'Physics' | 'Chemistry' | 'Mathematics';
+export type Subject = string;
 
 export type QuestionStatus = 'unvisited' | 'not_answered' | 'answered' | 'marked' | 'answered_marked';
 
@@ -14,6 +14,8 @@ export interface Question {
   correctAnswerText?: string;
   topic?: string;
   estimatedTimeSeconds?: number;
+  positiveMarks?: number;
+  negativeMarks?: number;
   _isLoading?: boolean;
 }
 
@@ -22,6 +24,10 @@ export interface Exam {
   name: string;
   description: string;
   duration: number; // in seconds, e.g. 10800 for 3 hours
+  subjects?: string[];
+  examCode?: string;
+  positiveMarks?: number;
+  negativeMarks?: number;
   questions: Question[];
 }
 
@@ -81,6 +87,8 @@ export interface ExamTypeConfig {
   duration_seconds?: number;
   total_questions?: number;
   total_marks?: number;
+  positive_marks?: number;
+  negative_marks?: number;
   is_active?: boolean;
 }
 

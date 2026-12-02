@@ -2,11 +2,55 @@ import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import ThemeToggle from './ThemeToggle';
+import SscInstructionsView, { SscSectionInfo } from './SscInstructionsView';
 import { extractExamDurationSeconds } from '../utils/durationUtils';
+import { resolveExamTypeConfig } from '../services/examTypesService';
 
 interface InstructionsScreenProps {
   onProceed: (paperId: number) => void;
   durationSeconds?: number;
+}
+
+function parseExamMetadataObject(exam: any): Record<string, any> {
+  const rawMeta = exam?.metadata ?? exam?.paper_metadata;
+  if (!rawMeta) return {};
+  if (typeof rawMeta === 'string') {
+    try {
+      const parsed = JSON.parse(rawMeta);
+      return typeof parsed === 'object' && parsed !== null ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return typeof rawMeta === 'object' && rawMeta !== null ? rawMeta : {};
+}
+
+export function isSscExam(exam: any): boolean {
+  if (!exam) return false;
+  const meta = parseExamMetadataObject(exam);
+  const candidates = [
+    exam.category,
+    exam.exam_code,
+    exam.examCode,
+    exam.title,
+    exam.exam_name,
+    exam.name,
+    meta.category,
+    meta.exam_code,
+    meta.examCode,
+    meta.exam_type,
+    meta.examType,
+  ]
+    .filter(Boolean)
+    .map((val) => String(val).toUpperCase());
+
+  return candidates.some(
+    (val) =>
+      val === 'SSC' ||
+      /\bSSC\b/.test(val) ||
+      val.startsWith('SSC_') ||
+      val.startsWith('SSC-')
+  );
 }
 
 export default function InstructionsScreen({ onProceed, durationSeconds }: InstructionsScreenProps) {
@@ -16,10 +60,19 @@ export default function InstructionsScreen({ onProceed, durationSeconds }: Instr
   const [showFullscreenPopup, setShowFullscreenPopup] = useState(() => !document.fullscreenElement);
   const [durationMins, setDurationMins] = useState(() => durationSeconds ? Math.round(durationSeconds / 60) : 180);
   const [examTitle, setExamTitle] = useState<string>('');
+  const [isSsc, setIsSsc] = useState(false);
+  const [totalQuestions, setTotalQuestions] = useState<number>(100);
+  const [negativeMarking, setNegativeMarking] = useState<string | number>('0.50');
+  const [sscSections, setSscSections] = useState<SscSectionInfo[] | undefined>(undefined);
+  const [loadingExam, setLoadingExam] = useState<boolean>(() => Boolean(paperId));
 
   React.useEffect(() => {
-    if (!paperId) return;
+    if (!paperId) {
+      setLoadingExam(false);
+      return;
+    }
 
+    setLoadingExam(true);
     const token = localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token');
     const headers: Record<string, string> = {};
     if (token) {
@@ -30,7 +83,7 @@ export default function InstructionsScreen({ onProceed, durationSeconds }: Instr
       headers
     })
       .then(res => res.ok ? res.json() : [])
-      .then(data => {
+      .then(async (data) => {
         if (Array.isArray(data)) {
           const exam = data.find((e: any) => 
             String(e.paper_id) === String(paperId) || 
@@ -38,61 +91,175 @@ export default function InstructionsScreen({ onProceed, durationSeconds }: Instr
             (e.exam_code && String(e.exam_code).toLowerCase() === String(paperId).toLowerCase())
           );
           if (exam) {
+            const meta = parseExamMetadataObject(exam);
+            const sscDetected = isSscExam(exam);
+            setIsSsc(sscDetected);
             if (exam.title) setExamTitle(exam.title);
-            const durSecs = extractExamDurationSeconds(exam, durationSeconds || 10800);
-            setDurationMins(Math.round(durSecs / 60));
+
+            const durSecs = extractExamDurationSeconds(
+              exam,
+              durationSeconds || (sscDetected ? 3600 : 10800)
+            );
+            const totalMins = Math.round(durSecs / 60);
+            setDurationMins(totalMins);
+
+            const qCount = Number(
+              exam.total_questions ||
+              exam.totalQuestions ||
+              meta.total_questions ||
+              meta.totalQuestions ||
+              (sscDetected ? 100 : 75)
+            );
+            const resolvedTotalQuestions = !Number.isNaN(qCount) && qCount > 0 ? qCount : (sscDetected ? 100 : 75);
+            setTotalQuestions(resolvedTotalQuestions);
+
+            const examTypeConfig = sscDetected || exam.positive_marks === undefined || exam.negative_marks === undefined
+              ? await resolveExamTypeConfig(exam, token)
+              : null;
+
+            const rawNeg =
+              exam.negative_marks ??
+              exam.negativeMarks ??
+              meta.negative_marks ??
+              meta.negative_marking ??
+              meta.negativeMarking ??
+              exam.negative_marking ??
+              exam.negativeMarking ??
+              examTypeConfig?.negative_marks;
+            if (rawNeg !== undefined && rawNeg !== null && String(rawNeg).trim() !== '') {
+              setNegativeMarking(rawNeg);
+            }
+
+            const rawPos = Number(
+              exam.positive_marks ??
+              exam.positiveMarks ??
+              meta.positive_marks ??
+              examTypeConfig?.positive_marks ??
+              (sscDetected ? 2 : 4)
+            );
+            const resolvedPos = !Number.isNaN(rawPos) && rawPos > 0 ? rawPos : (sscDetected ? 2 : 4);
+
+            const rawSections = meta.sections || exam.sections;
+            if (Array.isArray(rawSections) && rawSections.length > 0) {
+              const parsedSections: SscSectionInfo[] = rawSections.map((s: any, idx: number) => {
+                const secQuestions = Number(s.questions || s.number_of_questions || s.total_questions || 0);
+                const secMarks = Number(s.max_marks || s.maximum_marks || s.marks || Math.round(secQuestions * resolvedPos * 100) / 100);
+                const secMins = Number(s.duration_minutes || s.duration || Math.max(1, Math.round(totalMins / rawSections.length)));
+                return {
+                  section: String(s.section || s.code || `PART-${String.fromCharCode(65 + idx)}`),
+                  subject: String(s.subject || s.name || s.title || `Section ${idx + 1}`),
+                  questions: secQuestions,
+                  maxMarks: secMarks,
+                  durationMinutes: secMins,
+                };
+              });
+              setSscSections(parsedSections);
+            } else if (sscDetected) {
+              if (examTypeConfig?.subjects && examTypeConfig.subjects.length > 0) {
+                const subjs = examTypeConfig.subjects;
+                const baseQs = Math.floor(resolvedTotalQuestions / subjs.length);
+                const remQs = resolvedTotalQuestions % subjs.length;
+                const baseMins = Math.max(1, Math.floor(totalMins / subjs.length));
+                const remMins = totalMins % subjs.length;
+
+                setSscSections(
+                  subjs.map((subjName, idx) => {
+                    const secQuestions = baseQs + (idx < remQs ? 1 : 0);
+                    return {
+                      section: `PART-${String.fromCharCode(65 + idx)}`,
+                      subject: subjName,
+                      questions: secQuestions,
+                      maxMarks: Math.round(secQuestions * resolvedPos * 100) / 100,
+                      durationMinutes: baseMins + (idx < remMins ? 1 : 0),
+                    };
+                  })
+                );
+              }
+            }
           }
         }
       })
-      .catch(console.error);
+      .catch(console.error)
+      .finally(() => setLoadingExam(false));
   }, [paperId, durationSeconds]);
+
+  const fullscreenModal = (
+    <AnimatePresence>
+      {showFullscreenPopup && (
+        <motion.div 
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
+        >
+          <motion.div 
+            initial={{ scale: 0.95, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="bg-white dark:bg-[#252b3b] rounded-2xl shadow-2xl p-6 sm:p-8 max-w-md w-full text-center border border-slate-200 dark:border-slate-700/70"
+          >
+            <div className="w-16 h-16 bg-blue-100 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 rounded-full flex items-center justify-center mx-auto mb-4">
+              <span className="material-symbols-outlined text-3xl">fullscreen</span>
+            </div>
+            <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 mb-2">Full Screen Required</h2>
+            <p className="text-slate-600 dark:text-slate-300 mb-6 text-sm leading-relaxed">
+              To simulate the actual exam environment, this test must be taken in full screen mode. Please do not switch tabs or exit full screen during the exam, as it may result in automatic submission or warnings.
+            </p>
+            <div className="flex gap-4">
+              <button 
+                onClick={() => navigate(-1)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold hover:bg-slate-50 dark:hover:bg-[#1e2330] transition-colors cursor-pointer text-sm"
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={async () => {
+                  try {
+                    await document.documentElement.requestFullscreen();
+                  } catch (err) {
+                    console.error("Error attempting to enable fullscreen:", err);
+                  }
+                  setShowFullscreenPopup(false);
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-700 text-white font-semibold transition-colors cursor-pointer text-sm shadow-sm"
+              >
+                Enter Full Screen
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
+  if (loadingExam) {
+    return (
+      <div className="bg-white dark:bg-[#1a1e29] min-h-screen flex items-center justify-center">
+        {fullscreenModal}
+        <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (isSsc) {
+    return (
+      <>
+        {fullscreenModal}
+        <SscInstructionsView
+          examTitle={examTitle || 'SSC Mock Test'}
+          durationMins={durationMins}
+          totalQuestions={totalQuestions}
+          negativeMarking={negativeMarking}
+          sections={sscSections}
+          onStartExam={() => {
+            if (paperId) onProceed(Number(paperId));
+          }}
+        />
+      </>
+    );
+  }
 
   return (
     <div className="bg-white dark:bg-[#1a1e29] min-h-screen p-4 sm:p-8 font-sans text-slate-800 dark:text-slate-200 transition-colors duration-200">
-      <AnimatePresence>
-        {showFullscreenPopup && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
-          >
-            <motion.div 
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              className="bg-white dark:bg-[#252b3b] rounded-2xl shadow-2xl p-6 sm:p-8 max-w-md w-full text-center border border-slate-200 dark:border-slate-700/70"
-            >
-              <div className="w-16 h-16 bg-blue-100 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 rounded-full flex items-center justify-center mx-auto mb-4">
-                <span className="material-symbols-outlined text-3xl">fullscreen</span>
-              </div>
-              <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 mb-2">Full Screen Required</h2>
-              <p className="text-slate-600 dark:text-slate-300 mb-6 text-sm leading-relaxed">
-                To simulate the actual exam environment, this test must be taken in full screen mode. Please do not switch tabs or exit full screen during the exam, as it may result in automatic submission or warnings.
-              </p>
-              <div className="flex gap-4">
-                <button 
-                  onClick={() => navigate(-1)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold hover:bg-slate-50 dark:hover:bg-[#1e2330] transition-colors cursor-pointer text-sm"
-                >
-                  Cancel
-                </button>
-                <button 
-                  onClick={async () => {
-                    try {
-                      await document.documentElement.requestFullscreen();
-                    } catch (err) {
-                      console.error("Error attempting to enable fullscreen:", err);
-                    }
-                    setShowFullscreenPopup(false);
-                  }}
-                  className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-700 text-white font-semibold transition-colors cursor-pointer text-sm shadow-sm"
-                >
-                  Enter Full Screen
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {fullscreenModal}
 
       <div className="max-w-5xl mx-auto">
         <div className="flex justify-between items-center mb-8 border-b border-slate-200 dark:border-slate-700/60 pb-4">

@@ -38,6 +38,9 @@ export interface ExamItem {
   price_paise?: number;
   is_free?: boolean;
   is_purchased?: boolean;
+  positive_marks?: number;
+  negative_marks?: number;
+  has_negative_marking?: boolean;
 }
 
 /**
@@ -407,7 +410,10 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
             referral_code: rawReferralCode,
             price_paise: pricePaise,
             is_free: isFree,
-            is_purchased: isPurchased
+            is_purchased: isPurchased,
+            positive_marks: e.positive_marks !== undefined ? Number(e.positive_marks) : undefined,
+            negative_marks: e.negative_marks !== undefined ? Number(e.negative_marks) : undefined,
+            has_negative_marking: e.has_negative_marking
           };
         }) : [];
 
@@ -429,13 +435,16 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
           const detected = normalizeExamCategory(e, typesData);
           if (detected && !existingCodes.has(detected.toUpperCase())) {
             existingCodes.add(detected.toUpperCase());
+            const posMarks = e.positive_marks && e.positive_marks > 0 ? e.positive_marks : 4;
             finalTypes.push({
               exam_code: detected.toUpperCase(),
               name: `${detected.toUpperCase()} Exam Series`,
               subjects: ['Section 1', 'Section 2', 'Section 3'],
               duration_seconds: e.duration_seconds || 10800,
               total_questions: e.total_questions || 75,
-              total_marks: (e.total_questions || 75) * 4,
+              total_marks: Math.round((e.total_questions || 75) * posMarks * 100) / 100,
+              positive_marks: posMarks,
+              negative_marks: e.negative_marks ?? 1,
               is_active: true
             });
           }
@@ -1166,7 +1175,11 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
                   const meta = getExamMetadata(exam.title, exam.exam_code);
                   const totalQuestions = exam.total_questions || currentExamType.total_questions || parseInt(meta.questions) || 75;
                   const durationSecs = exam.duration_seconds || currentExamType.duration_seconds || 10800;
-                  const marks = totalQuestions * 4;
+                  const matchedExamType = examTypes.find(t => t.exam_code.toUpperCase() === normalizeExamCategory(exam, examTypes).toUpperCase()) || currentExamType;
+                  const posMarks = exam.positive_marks && exam.positive_marks > 0
+                    ? exam.positive_marks
+                    : (matchedExamType?.positive_marks && matchedExamType.positive_marks > 0 ? matchedExamType.positive_marks : 4);
+                  const marks = Math.round(totalQuestions * posMarks * 100) / 100;
 
                   return (
                     <div key={`exam-${exam.paper_id}`} className="bg-white dark:bg-[#252b3b] border border-slate-200 dark:border-slate-700/70 rounded-2xl p-6 hover:shadow-md transition-all flex flex-col justify-between group">

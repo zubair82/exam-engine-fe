@@ -17,6 +17,8 @@ import { Exam, ExamSession, AISuggestion, Subject, Question } from './types';
 import { useAuth } from './contexts/AuthContext';
 import { extractExamDurationSeconds } from './utils/durationUtils';
 import { evaluateQuestionAnswer } from './utils/questionEvaluation';
+import { resolveQuestionMarking, roundScore } from './utils/markingUtils';
+import { resolveExamTypeConfig } from './services/examTypesService';
 
 const ProtectedRoute = ({ children, allowedRoles }: { children: React.ReactNode, allowedRoles?: string[] }) => {
   const { user, isLoading } = useAuth();
@@ -204,17 +206,25 @@ export default function App() {
 
       let examDuration = extractExamDurationSeconds(currentExamMeta, 10800);
       let examTitle = currentExamMeta?.title || currentExamMeta?.exam_code || `Mock Test ${paperId}`;
+      const authToken = localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token');
 
-      // Fetch FIRST question dynamically to load UI instantly
-      const firstQRes = await fetch(`${import.meta.env.VITE_EXAM_API_URL || 'http://localhost:8080'}/api/v1/exams/${paperId}/questions/1`, {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('auth_token')}` }
-      });
+      // Fetch exam type subjects and FIRST question concurrently
+      const [examTypeConfig, firstQRes] = await Promise.all([
+        resolveExamTypeConfig(currentExamMeta, authToken),
+        fetch(`${import.meta.env.VITE_EXAM_API_URL || 'http://localhost:8080'}/api/v1/exams/${paperId}/questions/1`, {
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        })
+      ]);
       const firstQ = firstQRes.ok ? await firstQRes.json() : null;
 
       if (!firstQ) {
         alert("Failed to load the first question from the server.");
         return;
       }
+
+      const apiSubjects = examTypeConfig?.subjects && examTypeConfig.subjects.length > 0
+        ? examTypeConfig.subjects
+        : ['Physics', 'Chemistry', 'Mathematics'];
 
       // Helper to safely parse options into an array
       const parseOptions = (opts: string | null | undefined): string[] => {
@@ -233,21 +243,45 @@ export default function App() {
       };
 
       const normalizeSubject = (subj?: string | null, fallbackIndex: number = 0, total: number = 75): Subject => {
-        if (subj) {
-          const lower = subj.toLowerCase().trim();
-          if (lower.includes('math')) return 'Mathematics';
-          if (lower.includes('chem')) return 'Chemistry';
-          if (lower.includes('phy')) return 'Physics';
+        if (subj && subj.trim()) {
+          const trimmed = subj.trim();
+          const lower = trimmed.toLowerCase();
+
+          const exactMatch = apiSubjects.find((s) => s.toLowerCase() === lower);
+          if (exactMatch) return exactMatch;
+
+          const partialMatch = apiSubjects.find((s) => {
+            const sLower = s.toLowerCase();
+            return sLower.includes(lower) || lower.includes(sLower);
+          });
+          if (partialMatch) return partialMatch;
+
+          if (lower.includes('math')) {
+            const m = apiSubjects.find((s) => s.toLowerCase().includes('math'));
+            if (m) return m;
+          }
+          if (lower.includes('chem')) {
+            const c = apiSubjects.find((s) => s.toLowerCase().includes('chem'));
+            if (c) return c;
+          }
+          if (lower.includes('phy')) {
+            const p = apiSubjects.find((s) => s.toLowerCase().includes('phy'));
+            if (p) return p;
+          }
+
+          return trimmed;
         }
-        const sectionSize = Math.floor(total / 3);
-        if (fallbackIndex < sectionSize) return 'Physics';
-        if (fallbackIndex < sectionSize * 2) return 'Chemistry';
-        return 'Mathematics';
+        const sectionSize = Math.max(1, Math.ceil(total / apiSubjects.length));
+        const sectionIdx = Math.min(Math.floor(fallbackIndex / sectionSize), apiSubjects.length - 1);
+        return apiSubjects[sectionIdx];
       };
+
+      const paperMarking = resolveQuestionMarking(null, currentExamMeta, examTypeConfig);
 
       // Initialize all questions with stubs, filling the first one with real data
       const initialQuestions: Question[] = Array(totalQuestions).fill(null).map((_, i) => {
         if (i === 0) {
+          const qMarking = resolveQuestionMarking(firstQ, currentExamMeta, examTypeConfig);
           return {
             id: firstQ.question_no,
             subject: normalizeSubject(firstQ.subject, i, totalQuestions),
@@ -258,7 +292,9 @@ export default function App() {
             type: firstQ.question_type || 'Single Choice Type',
             diagrams: firstQ.diagrams,
             topic: firstQ.tag,
-            estimatedTimeSeconds: firstQ.estimated_time_seconds ?? firstQ.estimatedTimeSeconds
+            estimatedTimeSeconds: firstQ.estimated_time_seconds ?? firstQ.estimatedTimeSeconds,
+            positiveMarks: qMarking.positiveMarks,
+            negativeMarks: qMarking.negativeMarks
           };
         }
         return {
@@ -269,6 +305,8 @@ export default function App() {
           correctOption: -1,
           solution: '',
           type: 'Single Choice Type',
+          positiveMarks: paperMarking.positiveMarks,
+          negativeMarks: paperMarking.negativeMarks,
           _isLoading: true
         };
       });
@@ -278,6 +316,10 @@ export default function App() {
         name: examTitle,
         description: 'Mock Test loaded from server',
         duration: examDuration,
+        subjects: apiSubjects,
+        examCode: currentExamMeta?.exam_code || currentExamMeta?.category || '',
+        positiveMarks: paperMarking.positiveMarks,
+        negativeMarks: paperMarking.negativeMarks,
         questions: initialQuestions
       };
 
@@ -299,6 +341,7 @@ export default function App() {
             const updatedQs = [...prev.questions];
             restData.forEach((q, idx) => {
               if (q) {
+                const qMarking = resolveQuestionMarking(q, prev, examTypeConfig);
                 updatedQs[idx + 1] = {
                   id: q.question_no,
                   subject: normalizeSubject(q.subject, idx + 1, totalQuestions),
@@ -309,7 +352,9 @@ export default function App() {
                   type: q.question_type || 'Single Choice Type',
                   diagrams: q.diagrams,
                   topic: q.tag,
-                  estimatedTimeSeconds: q.estimated_time_seconds ?? q.estimatedTimeSeconds
+                  estimatedTimeSeconds: q.estimated_time_seconds ?? q.estimatedTimeSeconds,
+                  positiveMarks: qMarking.positiveMarks,
+                  negativeMarks: qMarking.negativeMarks
                 };
               }
             });
@@ -404,10 +449,15 @@ export default function App() {
       );
       const totalQuestions = currentExamMeta && currentExamMeta.total_questions ? currentExamMeta.total_questions : 75;
       const examDuration = extractExamDurationSeconds(currentExamMeta, 10800);
+      const authToken = localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token');
+      const examTypeConfig = await resolveExamTypeConfig(currentExamMeta, authToken);
+      const reportSubjects = examTypeConfig?.subjects && examTypeConfig.subjects.length > 0
+        ? examTypeConfig.subjects
+        : ['Physics', 'Chemistry', 'Mathematics'];
 
       // 1. Fetch Report Data
       const res = await fetch(`${import.meta.env.VITE_EXAM_API_URL || 'http://localhost:8080'}/api/v1/report/${paperId}`, {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('auth_token')}` }
+        headers: { 'Authorization': `Bearer ${authToken}` }
       });
       if (!res.ok) throw new Error('Failed to fetch report data');
       const report = await res.json();
@@ -416,7 +466,7 @@ export default function App() {
       let answersMap: Record<string, string> = {};
       try {
         const ansRes = await fetch(`${import.meta.env.VITE_EXAM_API_URL || 'http://localhost:8080'}/api/v1/exam/${paperId}/answer`, {
-          headers: { 'Authorization': `Bearer ${localStorage.getItem('auth_token')}` }
+          headers: { 'Authorization': `Bearer ${authToken}` }
         });
         if (ansRes.ok) {
           answersMap = await ansRes.json();
@@ -425,19 +475,17 @@ export default function App() {
         console.error("Failed to fetch answer key", err);
       }
 
-      // Generate dummy questions
+      const paperMarking = resolveQuestionMarking(null, currentExamMeta, examTypeConfig);
+
+      // Generate dummy questions distributed across resolved subjects
+      const sectionSize = Math.max(1, Math.ceil(totalQuestions / reportSubjects.length));
       let dummyQuestions: Question[] = Array(totalQuestions).fill(null).map((_, i) => {
-        let subj = 'Physics';
-        if (totalQuestions === 75 || totalQuestions === 90) {
-          const third = totalQuestions / 3;
-          if (i < third) subj = 'Physics';
-          else if (i < 2 * third) subj = 'Chemistry';
-          else subj = 'Mathematics';
-        }
+        const sectionIdx = Math.min(Math.floor(i / sectionSize), reportSubjects.length - 1);
+        const subj = reportSubjects[sectionIdx];
 
         // Determine type based on standard JEE MAIN structure (last 5 of every 25 are numerical)
         let isNumerical = false;
-        if (totalQuestions === 75) {
+        if (totalQuestions === 75 && reportSubjects.includes('Physics')) {
           const numInSubj = (i) % 25;
           if (numInSubj >= 20) isNumerical = true;
         }
@@ -450,7 +498,9 @@ export default function App() {
           options: [],
           correctOption: -1,
           solution: 'Solution not fetched.',
-          type: type
+          type: type,
+          positiveMarks: paperMarking.positiveMarks,
+          negativeMarks: paperMarking.negativeMarks
         };
       });
 
@@ -473,6 +523,10 @@ export default function App() {
         name: currentExamMeta && currentExamMeta.title ? currentExamMeta.title : `Mock Test ${paperId}`,
         description: 'Mock Test loaded from server',
         duration: examDuration,
+        subjects: reportSubjects,
+        examCode: currentExamMeta?.exam_code || currentExamMeta?.category || '',
+        positiveMarks: paperMarking.positiveMarks,
+        negativeMarks: paperMarking.negativeMarks,
         questions: dummyQuestions
       };
 
@@ -521,19 +575,24 @@ export default function App() {
         }
       });
 
-      // Calculate score exactly like handleSubmitExam
+      // Calculate score using resolved question/paper/exam_type marking rules
       let calculatedScore = 0;
+      let calculatedMaxScore = 0;
       dummyQuestions.forEach((q) => {
+        const { positiveMarks, negativeMarks } = resolveQuestionMarking(q, exam, examTypeConfig);
+        calculatedMaxScore += positiveMarks;
         const selected = parsedAnswers[q.id];
         const evalRes = evaluateQuestionAnswer(q.type, selected, q.correctOption, q.correctAnswerText);
         if (evalRes.isAttempted) {
           if (evalRes.isCorrect) {
-            calculatedScore += 4;
+            calculatedScore += positiveMarks;
           } else {
-            calculatedScore -= 1;
+            calculatedScore -= negativeMarks;
           }
         }
       });
+      calculatedScore = roundScore(calculatedScore);
+      calculatedMaxScore = roundScore(calculatedMaxScore);
 
       let reportStats = undefined;
       if (report.session_metadata && report.session_metadata.correct_count !== undefined) {
@@ -554,6 +613,7 @@ export default function App() {
         isCompleted: true,
         cheatingWarnings: 0,
         score: report.obtained_marks !== undefined ? report.obtained_marks : calculatedScore,
+        totalMarks: report.total_marks !== undefined && report.total_marks > 0 ? report.total_marks : calculatedMaxScore,
         reportStats: reportStats
       });
 
@@ -714,7 +774,10 @@ export default function App() {
       });
 
       const totalScore = completedSession.score || 0;
-      const maxScore = questions.length * 4;
+      const computedMaxScore = roundScore(
+        questions.reduce((sum, q) => sum + resolveQuestionMarking(q, activeExam).positiveMarks, 0)
+      );
+      const maxScore = completedSession.totalMarks ?? computedMaxScore;
       const totalTimeTaken = Object.values(completedSession.timeSpent).reduce((a, b) => a + b, 0);
       const accuracy = (correctCount + incorrectCount) > 0 ? (correctCount / (correctCount + incorrectCount)) * 100 : 0;
 
@@ -812,18 +875,22 @@ export default function App() {
           setActiveExam({ ...activeExam, questions: finalQuestions });
 
           let score = 0;
+          let maxScore = 0;
           finalQuestions.forEach((q) => {
+            const { positiveMarks, negativeMarks } = resolveQuestionMarking(q, activeExam);
+            maxScore += positiveMarks;
             const selected = session.answers[q.id];
             const evalRes = evaluateQuestionAnswer(q.type, selected, q.correctOption, q.correctAnswerText);
             if (evalRes.isAttempted) {
               if (evalRes.isCorrect) {
-                score += 4;
+                score += positiveMarks;
               } else {
-                score -= 1;
+                score -= negativeMarks;
               }
             }
           });
-          newSession.score = score;
+          newSession.score = roundScore(score);
+          newSession.totalMarks = roundScore(maxScore);
         }
 
       } catch (err) {

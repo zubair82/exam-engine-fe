@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { ShieldAlert, Calculator, AlertTriangle, X } from 'lucide-react';
@@ -6,6 +6,8 @@ import { MathText } from './MathText';
 import { Exam, ExamSession } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import ThemeToggle from './ThemeToggle';
+import { evaluateQuestionAnswer } from '../utils/questionEvaluation';
+import { resolveQuestionMarking, roundScore } from '../utils/markingUtils';
 
 interface ExamScreenProps {
   exam: Exam;
@@ -39,7 +41,7 @@ export default function ExamScreen({
   const { user } = useAuth();
   const navigate = useNavigate();
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [activeSubject, setActiveSubject] = useState<string>('Mathematics');
+  const [activeSubject, setActiveSubject] = useState<string>(() => exam.questions[0]?.subject || exam.subjects?.[0] || '');
   // Virtual Calculator state (Commented out: JEE & NEET exams do not allow virtual calculators)
   // const [showCalculator, setShowCalculator] = useState(false);
   // const [calcInput, setCalcInput] = useState('');
@@ -200,11 +202,33 @@ export default function ExamScreen({
     }
   };
 
-  // Sync subject tabs with active question
+  const subjectsList = useMemo(() => {
+    const base = exam.subjects && exam.subjects.length > 0 ? [...exam.subjects] : [];
+    const seen = new Set(base.map((s) => s.toLowerCase().trim()));
+    exam.questions.forEach((q) => {
+      if (!q._isLoading && q.subject && q.subject.trim()) {
+        const key = q.subject.toLowerCase().trim();
+        if (!seen.has(key)) {
+          seen.add(key);
+          base.push(q.subject.trim());
+        }
+      }
+    });
+    if (base.length > 0) return base;
+    const fromAll = Array.from(new Set(exam.questions.map((q) => q.subject).filter(Boolean)));
+    return fromAll.length > 0 ? fromAll : ['Physics', 'Chemistry', 'Mathematics'];
+  }, [exam.subjects, exam.questions]);
+
+  // Sync subject tab whenever active question changes or finishes loading
+  useEffect(() => {
+    if (activeQuestion?.subject) {
+      setActiveSubject(activeQuestion.subject);
+    }
+  }, [currentQuestionIndex, activeQuestion?.subject]);
+
+  // Mark newly visited question as not_answered
   useEffect(() => {
     if (activeQuestion) {
-      setActiveSubject(activeQuestion.subject);
-
       // If question is unvisited or undefined, change status to 'not_answered' since they've now opened it
       const currentStatus = session.statuses[activeQuestion.id];
       if (!currentStatus || currentStatus === 'unvisited') {
@@ -380,9 +404,12 @@ export default function ExamScreen({
 
   // Switch subject tabs: jumps to the first question of that subject
   const handleSwitchSubject = (subject: string) => {
-    const firstQuestionIndex = exam.questions.findIndex((q) => q.subject.toLowerCase() === subject.toLowerCase());
+    const targetLower = subject.toLowerCase().trim();
+    const firstQuestionIndex = exam.questions.findIndex((q) => q.subject.toLowerCase().trim() === targetLower);
     if (firstQuestionIndex !== -1) {
       setCurrentQuestionIndex(firstQuestionIndex);
+    } else {
+      setActiveSubject(subject);
     }
   };
 
@@ -429,18 +456,23 @@ export default function ExamScreen({
   // Submits test and calculates marks
   const handleSubmit = () => {
     let score = 0;
+    let totalMarks = 0;
     exam.questions.forEach((q) => {
+      const { positiveMarks, negativeMarks } = resolveQuestionMarking(q, exam);
+      totalMarks += positiveMarks;
       const selected = session.answers[q.id];
-      if (selected !== undefined) {
-        if (selected === q.correctOption) {
-          score += 4;
+      const evalRes = evaluateQuestionAnswer(q.type, selected, q.correctOption, q.correctAnswerText);
+      if (evalRes.isAttempted) {
+        if (evalRes.isCorrect) {
+          score += positiveMarks;
         } else {
-          score -= 1;
+          score -= negativeMarks;
         }
       }
     });
 
-    const totalMarks = exam.questions.length * 4;
+    score = roundScore(score);
+    totalMarks = roundScore(totalMarks);
 
     onUpdateSession({
       ...session,
@@ -830,12 +862,13 @@ export default function ExamScreen({
             </div>
           </div>
 
-          <div className="flex bg-slate-50 dark:bg-[#1e2330] border-b border-slate-200 dark:border-slate-700/60 shrink-0">
-            {(['Mathematics', 'Physics', 'Chemistry'] as const).map((sub) => (
+          <div className="flex bg-slate-50 dark:bg-[#1e2330] border-b border-slate-200 dark:border-slate-700/60 shrink-0 overflow-x-auto hide-scrollbar">
+            {subjectsList.map((sub) => (
               <button
                 key={sub}
                 onClick={() => handleSwitchSubject(sub)}
-                className={`flex-1 py-3 font-bold text-xs tracking-wide transition-all uppercase text-center cursor-pointer ${activeSubject.toLowerCase() === sub.toLowerCase()
+                title={sub}
+                className={`${subjectsList.length <= 3 ? 'flex-1' : 'shrink-0 px-3'} py-3 font-bold text-xs tracking-wide transition-all uppercase text-center whitespace-nowrap cursor-pointer ${activeSubject.toLowerCase() === sub.toLowerCase()
                   ? 'text-blue-900 dark:text-blue-400 border-b-2 border-blue-900 dark:border-blue-500 bg-blue-50/50 dark:bg-blue-950/40'
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/50 dark:hover:bg-[#252b3b]'
                   }`}

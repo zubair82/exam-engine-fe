@@ -423,6 +423,14 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
             ''
           ).toString().trim();
 
+          const rawExamCode = (
+            e.exam_code ||
+            e.examCode ||
+            metadataObj.exam_code ||
+            metadataObj.examCode ||
+            ''
+          ).toString().trim();
+
           return {
             id: String(paperIdNum),
             title,
@@ -431,7 +439,7 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
             total_questions: e.total_questions || 75,
             duration_seconds: extractExamDurationSeconds(e, 10800),
             status: e.status || 'Unattempted',
-            exam_code: e.exam_code || '',
+            exam_code: rawExamCode,
             category: e.category || '',
             subject: e.subject || '',
             metadata: metadataObj,
@@ -1335,18 +1343,22 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
                   const meta = getExamMetadata(exam.title, exam.exam_code);
                   const totalQuestions = exam.total_questions || currentExamType?.total_questions || parseInt(meta.questions) || 75;
                   const durationSecs = exam.duration_seconds || currentExamType?.duration_seconds || 10800;
-                  const matchedExamType = examTypes.find(t => t.exam_code.toUpperCase() === normalizeExamCategory(exam, examTypes).toUpperCase()) || currentExamType;
+                  const matchedExamType =
+                    examTypes.find(t => exam.exam_code && t.exam_code.toUpperCase() === exam.exam_code.toUpperCase()) ||
+                    examTypes.find(t => t.exam_code.toUpperCase() === normalizeExamCategory(exam, examTypes).toUpperCase()) ||
+                    currentExamType;
                   const posMarks = exam.positive_marks && exam.positive_marks > 0
                     ? exam.positive_marks
                     : (matchedExamType?.positive_marks && matchedExamType.positive_marks > 0 ? matchedExamType.positive_marks : 4);
                   const marks = Math.round(totalQuestions * posMarks * 100) / 100;
+                  const cardBadgeLabel = exam.exam_code || normalizeExamCategory(exam, examTypes);
 
                   return (
                     <div key={`exam-${exam.paper_id}`} className="bg-white dark:bg-[#252b3b] border border-slate-200 dark:border-slate-700/70 rounded-2xl p-6 hover:shadow-md transition-all flex flex-col justify-between group">
                       <div>
                         <div className="flex items-center justify-between gap-2 mb-2">
                           <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-500/30">
-                            {normalizeExamCategory(exam, examTypes)}
+                            {cardBadgeLabel}
                           </span>
                           <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full ${exam.status.toLowerCase() === 'attempted'
                             ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800'

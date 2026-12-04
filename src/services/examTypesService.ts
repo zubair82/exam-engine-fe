@@ -1,73 +1,6 @@
 import { ExamTypeConfig } from '../types';
 
-export const DEFAULT_EXAM_TYPES: ExamTypeConfig[] = [
-  {
-    exam_code: 'JEE',
-    name: 'JEE Main & Advanced',
-    subjects: ['Physics', 'Chemistry', 'Mathematics'],
-    duration_seconds: 10800,
-    total_questions: 75,
-    total_marks: 300,
-    positive_marks: 4,
-    negative_marks: 1,
-    is_active: true
-  },
-  {
-    exam_code: 'NEET',
-    name: 'NEET UG',
-    subjects: ['Physics', 'Chemistry', 'Biology'],
-    duration_seconds: 12000,
-    total_questions: 180,
-    total_marks: 720,
-    positive_marks: 4,
-    negative_marks: 1,
-    is_active: true
-  },
-  {
-    exam_code: 'CAT',
-    name: 'Common Admission Test',
-    subjects: ['Quantitative Aptitude', 'DILR', 'VARC'],
-    duration_seconds: 7200,
-    total_questions: 66,
-    total_marks: 198,
-    positive_marks: 3,
-    negative_marks: 1,
-    is_active: true
-  },
-  {
-    exam_code: 'GMAT',
-    name: 'GMAT Focus Edition',
-    subjects: ['Quantitative', 'Verbal', 'Data Insights'],
-    duration_seconds: 8100,
-    total_questions: 64,
-    total_marks: 805,
-    positive_marks: 1,
-    negative_marks: 0,
-    is_active: true
-  },
-  {
-    exam_code: 'CSAT',
-    name: 'UPSC Civil Services Aptitude Test',
-    subjects: ['General Studies', 'Analytical Reasoning', 'Reading Comprehension'],
-    duration_seconds: 7200,
-    total_questions: 80,
-    total_marks: 200,
-    positive_marks: 2.5,
-    negative_marks: 0.83,
-    is_active: true
-  },
-  {
-    exam_code: 'SSC',
-    name: 'SSC CGL',
-    subjects: ['General Intelligence', 'General Awareness', 'Quantitative Aptitude', 'English Comprehension'],
-    duration_seconds: 3600,
-    total_questions: 100,
-    total_marks: 200,
-    positive_marks: 2,
-    negative_marks: 0.5,
-    is_active: true
-  }
-];
+export const DEFAULT_EXAM_TYPES: ExamTypeConfig[] = [];
 
 let cachedExamTypes: ExamTypeConfig[] | null = null;
 const cachedExamTypeByCode = new Map<string, ExamTypeConfig>();
@@ -110,7 +43,21 @@ function mapExamTypeItem(item: any): ExamTypeConfig {
   const rawPos = Number(item?.positive_marks ?? item?.positiveMarks);
   const rawNeg = item?.negative_marks ?? item?.negativeMarks;
   const parsedNeg = rawNeg !== undefined && rawNeg !== null && rawNeg !== '' ? Number(rawNeg) : NaN;
+  const rawId = item?.id !== undefined && item?.id !== null ? Number(item.id) : defaultMatch?.id;
+  const rawParentId =
+    item?.parent_id !== undefined && item?.parent_id !== null
+      ? Number(item.parent_id)
+      : item?.parentId !== undefined && item?.parentId !== null
+        ? Number(item.parentId)
+        : (defaultMatch?.parent_id ?? null);
+  const rawOrder = item?.display_order ?? item?.displayOrder;
+  const parsedOrder = rawOrder !== undefined && rawOrder !== null && !Number.isNaN(Number(rawOrder))
+    ? Number(rawOrder)
+    : (defaultMatch?.display_order ?? 0);
+
   return {
+    id: rawId,
+    parent_id: rawParentId,
     exam_code: code,
     name: item?.name || item?.title || item?.exam_code || '',
     subjects: subjects.length > 0 ? subjects : (defaultMatch?.subjects || ['Section 1', 'Section 2', 'Section 3']),
@@ -119,8 +66,33 @@ function mapExamTypeItem(item: any): ExamTypeConfig {
     total_marks: item?.total_marks || item?.totalMarks || defaultMatch?.total_marks || 300,
     positive_marks: !Number.isNaN(rawPos) && rawPos > 0 ? rawPos : (defaultMatch?.positive_marks ?? 4),
     negative_marks: !Number.isNaN(parsedNeg) && parsedNeg >= 0 ? parsedNeg : (defaultMatch?.negative_marks ?? 1),
+    display_order: parsedOrder,
     is_active: item?.is_active !== undefined ? Boolean(item.is_active) : true,
   };
+}
+
+export interface NavbarExamCategory {
+  parent: ExamTypeConfig;
+  children: ExamTypeConfig[];
+}
+
+export function buildExamCategoryTree(configuredTypes: ExamTypeConfig[]): NavbarExamCategory[] {
+  const sortByOrder = (a: ExamTypeConfig, b: ExamTypeConfig) =>
+    (a.display_order ?? 0) - (b.display_order ?? 0) || (a.id ?? 0) - (b.id ?? 0);
+
+  const rootIds = new Set(
+    configuredTypes.filter((t) => t.parent_id == null && t.id != null).map((t) => t.id as number)
+  );
+  const roots = configuredTypes
+    .filter((t) => t.parent_id == null || !rootIds.has(t.parent_id))
+    .sort(sortByOrder);
+
+  return roots.map((parent) => {
+    const children = parent.id != null
+      ? configuredTypes.filter((c) => c.parent_id === parent.id).sort(sortByOrder)
+      : [];
+    return { parent, children };
+  });
 }
 
 export async function fetchExamTypes(token?: string | null): Promise<ExamTypeConfig[]> {
@@ -137,7 +109,7 @@ export async function fetchExamTypes(token?: string | null): Promise<ExamTypeCon
     const res = await fetch(`${apiUrl}/api/v1/exam-types`, { headers });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data)) {
         cachedExamTypes = data
           .map(mapExamTypeItem)
           .filter((item) => item.is_active !== false);
@@ -150,10 +122,10 @@ export async function fetchExamTypes(token?: string | null): Promise<ExamTypeCon
       }
     }
   } catch (error) {
-    console.warn('Could not fetch server-driven /api/v1/exam-types, falling back to discovered & default types:', error);
+    console.warn('Could not fetch server-driven /api/v1/exam-types:', error);
   }
 
-  return cachedExamTypes || DEFAULT_EXAM_TYPES;
+  return cachedExamTypes || [];
 }
 
 export async function fetchExamTypeByCode(
@@ -250,16 +222,28 @@ export function normalizeExamCategory(
   const code = (exam.exam_code || '').trim().toUpperCase();
   const title = (exam.title || '').trim().toUpperCase();
 
+  // 1. Prefer exact exam_code match first (so JEE_MAIN matches JEE_MAIN before JEE)
   for (const config of configuredTypes) {
     const c = config.exam_code.toUpperCase();
+    if (code === c) return c;
+  }
+
+  // 2. Match longest exam_code / name prefix or substring next (child sub-exams before parent)
+  const bySpecificity = [...configuredTypes].sort(
+    (a, b) => b.exam_code.length - a.exam_code.length
+  );
+  for (const config of bySpecificity) {
+    const c = config.exam_code.toUpperCase();
+    const spaced = c.replace(/_/g, ' ');
+    const nameUpper = (config.name || '').trim().toUpperCase();
     if (
-      code === c ||
       code.startsWith(c + '_') ||
       code.startsWith(c + '-') ||
       code.startsWith(c + ' ') ||
       code.includes(c) ||
-      title.startsWith(c) ||
-      title.includes(c)
+      title.includes(c) ||
+      (spaced !== c && title.includes(spaced)) ||
+      (nameUpper && config.parent_id != null && title.includes(nameUpper))
     ) {
       return c;
     }
@@ -279,13 +263,37 @@ export function matchesExamCategory(
 ): boolean {
   if (!selectedCategory || selectedCategory === 'All') return true;
   const target = selectedCategory.trim().toUpperCase();
-  const detected = normalizeExamCategory(exam, configuredTypes).toUpperCase();
+  const selectedConfig = configuredTypes.find((t) => t.exam_code.toUpperCase() === target);
 
-  if (detected === target) return true;
+  // If selected category is a parent group (e.g. JEE or SSC), match parent code AND any child sub-exam codes
+  const childCodes =
+    selectedConfig && selectedConfig.parent_id == null && selectedConfig.id != null
+      ? configuredTypes
+          .filter((c) => c.parent_id === selectedConfig.id)
+          .map((c) => c.exam_code.toUpperCase())
+      : [];
+  const allowedTargets = [target, ...childCodes];
+
+  const detected = normalizeExamCategory(exam, configuredTypes).toUpperCase();
+  if (allowedTargets.includes(detected)) return true;
 
   const code = (exam.exam_code || '').trim().toUpperCase();
   const title = (exam.title || '').trim().toUpperCase();
   const cat = (exam.category || '').trim().toUpperCase();
 
-  return cat.includes(target) || code.includes(target) || title.includes(target);
+  for (const allowed of allowedTargets) {
+    const spaced = allowed.replace(/_/g, ' ');
+    if (
+      cat === allowed ||
+      code === allowed ||
+      cat.includes(allowed) ||
+      code.includes(allowed) ||
+      title.includes(allowed) ||
+      (spaced !== allowed && title.includes(spaced))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
 }

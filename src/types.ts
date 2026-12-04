@@ -81,6 +81,8 @@ export interface AISuggestion {
 }
 
 export interface ExamTypeConfig {
+  id?: number;
+  parent_id?: number | null;
   exam_code: string;
   name: string;
   subjects: string[];
@@ -89,6 +91,7 @@ export interface ExamTypeConfig {
   total_marks?: number;
   positive_marks?: number;
   negative_marks?: number;
+  display_order?: number;
   is_active?: boolean;
 }
 

@@ -7,7 +7,7 @@ import PromoBanner from './PromoBanner';
 import DefaultBanner from './DefaultBanner';
 import { getExamMetadata } from '../data/examMetadata';
 import { ExamTypeConfig, TutorData } from '../types';
-import { fetchExamTypes, matchesExamCategory, normalizeExamCategory, DEFAULT_EXAM_TYPES } from '../services/examTypesService';
+import { fetchExamTypes, matchesExamCategory, normalizeExamCategory, buildExamCategoryTree, DEFAULT_EXAM_TYPES } from '../services/examTypesService';
 import { useRazorpayCheckout } from '../hooks/useRazorpayCheckout';
 import { extractExamDurationSeconds, formatDurationFriendly } from '../utils/durationUtils';
 
@@ -243,11 +243,45 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
     setSelectedTutor(null);
   };
 
-  const [examTypes, setExamTypes] = useState<ExamTypeConfig[]>(DEFAULT_EXAM_TYPES);
+  const [examTypes, setExamTypes] = useState<ExamTypeConfig[]>([]);
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState<string>('JEE');
+  const [hoveredNavCode, setHoveredNavCode] = useState<string | null>(null);
+  const hoverCloseTimerRef = useRef<number | null>(null);
   const [activeTab, setActiveTab] = useState<'Full Mocks' | 'Subject Tests' | 'Previous Year Papers'>('Full Mocks');
+
+  const handleSelectCategory = (code: string) => {
+    setActiveCategory(code);
+    setSelectedSubjects([]);
+    setCurrentPage(1);
+    setHoveredNavCode(null);
+  };
+
+  const handleNavMouseEnter = (code: string) => {
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+    setHoveredNavCode(code);
+  };
+
+  const handleNavMouseLeave = () => {
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+    }
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      setHoveredNavCode(null);
+    }, 140);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (hoverCloseTimerRef.current !== null) {
+        window.clearTimeout(hoverCloseTimerRef.current);
+      }
+    };
+  }, []);
   const [statusFilter, setStatusFilter] = useState('All Tests');
   const [sortBy, setSortBy] = useState<'Latest First' | 'Difficulty: High to Low' | 'Difficulty: Low to High' | 'Title (A-Z)'>('Latest First');
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
@@ -427,34 +461,11 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
 
         setExams(uniqueExams);
 
-        // Merge server-driven types with any newly discovered exam codes from the database papers
-        const finalTypes = [...typesData];
-        const existingCodes = new Set(typesData.map(t => t.exam_code.toUpperCase()));
+        setExamTypes(typesData);
 
-        mappedExams.forEach(e => {
-          const detected = normalizeExamCategory(e, typesData);
-          if (detected && !existingCodes.has(detected.toUpperCase())) {
-            existingCodes.add(detected.toUpperCase());
-            const posMarks = e.positive_marks && e.positive_marks > 0 ? e.positive_marks : 4;
-            finalTypes.push({
-              exam_code: detected.toUpperCase(),
-              name: `${detected.toUpperCase()} Exam Series`,
-              subjects: ['Section 1', 'Section 2', 'Section 3'],
-              duration_seconds: e.duration_seconds || 10800,
-              total_questions: e.total_questions || 75,
-              total_marks: Math.round((e.total_questions || 75) * posMarks * 100) / 100,
-              positive_marks: posMarks,
-              negative_marks: e.negative_marks ?? 1,
-              is_active: true
-            });
-          }
-        });
-
-        setExamTypes(finalTypes);
-
-        // Ensure activeCategory exists
-        if (finalTypes.length > 0 && !finalTypes.some(t => t.exam_code.toUpperCase() === activeCategory.toUpperCase())) {
-          setActiveCategory(finalTypes[0].exam_code);
+        // Ensure activeCategory exists in table-driven exam types
+        if (typesData.length > 0 && !typesData.some(t => t.exam_code.toUpperCase() === activeCategory.toUpperCase())) {
+          setActiveCategory(typesData[0].exam_code);
         }
       } catch (error) {
         console.error("Error loading exam list & types:", error);
@@ -466,9 +477,22 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
     loadData();
   }, [token]);
 
-  // Current active exam type config
+  // Current active exam type config & hierarchy tree
+  const examCategoryTree = useMemo(() => buildExamCategoryTree(examTypes), [examTypes]);
+
+  const activeTreeGroup = useMemo(() => {
+    const target = activeCategory.toUpperCase();
+    return (
+      examCategoryTree.find(
+        (group) =>
+          group.parent.exam_code.toUpperCase() === target ||
+          group.children.some((c) => c.exam_code.toUpperCase() === target)
+      ) || examCategoryTree[0]
+    );
+  }, [examCategoryTree, activeCategory]);
+
   const currentExamType = useMemo(() => {
-    return examTypes.find(t => t.exam_code.toUpperCase() === activeCategory.toUpperCase()) || examTypes[0] || DEFAULT_EXAM_TYPES[0];
+    return examTypes.find(t => t.exam_code.toUpperCase() === activeCategory.toUpperCase()) || examTypes[0] || null;
   }, [examTypes, activeCategory]);
 
   // Dynamic subjects from server-driven config
@@ -476,7 +500,7 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
     if (currentExamType && Array.isArray(currentExamType.subjects) && currentExamType.subjects.length > 0) {
       return currentExamType.subjects;
     }
-    return ['Physics', 'Chemistry', 'Mathematics'];
+    return [];
   }, [currentExamType]);
 
   // Derive teacher display name
@@ -819,31 +843,132 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
               ExamSimula
             </span>
 
-            {/* Server-Driven Exam Category Tabs */}
-            <nav className="hidden md:flex gap-4 lg:gap-6 overflow-x-auto hide-scrollbar py-2">
-              {examTypes.map((type) => {
-                const isSelected = activeCategory.toUpperCase() === type.exam_code.toUpperCase();
-                const count = getCategoryCount(type.exam_code);
+            {/* Server-Driven Exam Category Tabs with Sub-Exam Hover Menus */}
+            <nav className="hidden md:flex items-center gap-4 lg:gap-6 overflow-visible py-2">
+              {examCategoryTree.map(({ parent, children }) => {
+                const isParentSelected = activeCategory.toUpperCase() === parent.exam_code.toUpperCase();
+                const activeChild = children.find(
+                  (c) => c.exam_code.toUpperCase() === activeCategory.toUpperCase()
+                );
+                const isHighlighted = isParentSelected || Boolean(activeChild);
+                const count = getCategoryCount(parent.exam_code);
+                const isDropdownOpen = hoveredNavCode === parent.exam_code && children.length > 0;
+
                 return (
-                  <button
-                    key={type.exam_code}
-                    onClick={() => setActiveCategory(type.exam_code)}
-                    className={`pb-1 text-sm font-semibold transition-all whitespace-nowrap cursor-pointer relative flex items-center gap-1.5 ${isSelected
-                      ? 'text-blue-900 dark:text-blue-400 border-b-2 border-blue-900 dark:border-blue-500 font-bold'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-blue-900 dark:hover:text-blue-300'
-                      }`}
-                    title={type.name}
+                  <div
+                    key={parent.exam_code}
+                    className="relative flex items-center"
+                    onMouseEnter={() => children.length > 0 && handleNavMouseEnter(parent.exam_code)}
+                    onMouseLeave={() => children.length > 0 && handleNavMouseLeave()}
                   >
-                    <span>{type.exam_code}</span>
-                    {count > 0 && (
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${isSelected
-                        ? 'bg-blue-100 dark:bg-blue-950/80 text-blue-800 dark:text-blue-300'
-                        : 'bg-slate-100 dark:bg-[#1e2330] text-slate-500 dark:text-slate-400'
-                        }`}>
-                        {count}
-                      </span>
+                    <button
+                      onClick={() => handleSelectCategory(parent.exam_code)}
+                      className={`pb-1 text-sm font-semibold transition-all whitespace-nowrap cursor-pointer relative flex items-center gap-1.5 ${isHighlighted
+                        ? 'text-blue-900 dark:text-blue-400 border-b-2 border-blue-900 dark:border-blue-500 font-bold'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-blue-900 dark:hover:text-blue-300'
+                        }`}
+                      title={parent.name}
+                      aria-expanded={children.length > 0 ? isDropdownOpen : undefined}
+                    >
+                      <span>{parent.exam_code}</span>
+                      {activeChild && (
+                        <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 px-1.5 py-0.5 rounded-md">
+                          {activeChild.name.replace(new RegExp(`^${parent.exam_code}\\s*`, 'i'), '').trim() || activeChild.name}
+                        </span>
+                      )}
+                      {count > 0 && (
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${isHighlighted
+                          ? 'bg-blue-100 dark:bg-blue-950/80 text-blue-800 dark:text-blue-300'
+                          : 'bg-slate-100 dark:bg-[#1e2330] text-slate-500 dark:text-slate-400'
+                          }`}>
+                          {count}
+                        </span>
+                      )}
+                      {children.length > 0 && (
+                        <span
+                          className={`material-symbols-outlined transition-transform duration-150 ${isDropdownOpen ? 'rotate-180 text-blue-700 dark:text-blue-300' : 'opacity-70'}`}
+                          style={{ fontSize: '16px' }}
+                        >
+                          expand_more
+                        </span>
+                      )}
+                    </button>
+
+                    {isDropdownOpen && (
+                      <div
+                        className="absolute left-0 top-full pt-2 z-50"
+                        onMouseEnter={() => handleNavMouseEnter(parent.exam_code)}
+                        onMouseLeave={handleNavMouseLeave}
+                      >
+                        <div className="w-64 bg-white dark:bg-[#252b3b] rounded-xl shadow-xl border border-slate-200 dark:border-slate-700/80 py-2">
+                          <button
+                            onClick={() => handleSelectCategory(parent.exam_code)}
+                            className={`w-full px-4 py-2.5 text-left flex items-center justify-between transition-colors cursor-pointer ${isParentSelected
+                              ? 'bg-blue-50/90 dark:bg-blue-950/50 text-blue-900 dark:text-blue-300'
+                              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#2d3448]'
+                              }`}
+                          >
+                            <div>
+                              <p className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-400">
+                                All {parent.exam_code} Exams
+                              </p>
+                              <p className="text-sm font-semibold mt-0.5">{parent.name}</p>
+                            </div>
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1e2330] text-slate-600 dark:text-slate-300">
+                              {count}
+                            </span>
+                          </button>
+
+                          <div className="my-1.5 border-t border-slate-100 dark:border-slate-700/60" />
+
+                          <div className="space-y-0.5 px-1.5">
+                            {children.map((child) => {
+                              const isChildSelected = activeCategory.toUpperCase() === child.exam_code.toUpperCase();
+                              const childCount = getCategoryCount(child.exam_code);
+                              return (
+                                <button
+                                  key={child.exam_code}
+                                  onClick={() => handleSelectCategory(child.exam_code)}
+                                  className={`w-full px-3 py-2 rounded-lg text-left flex items-center justify-between transition-colors cursor-pointer ${isChildSelected
+                                    ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-300'
+                                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#2d3448]'
+                                    }`}
+                                >
+                                  <div className="min-w-0 pr-2">
+                                    <p className={`text-sm truncate ${isChildSelected ? 'font-bold' : 'font-medium'}`}>
+                                      {child.name}
+                                    </p>
+                                    {(child.total_questions || child.total_marks) && (
+                                      <p className="text-[11px] text-slate-400 dark:text-slate-400 truncate">
+                                        {child.total_questions ? `${child.total_questions} Qs` : ''}
+                                        {child.total_questions && child.total_marks ? ' • ' : ''}
+                                        {child.total_marks ? `${child.total_marks} Marks` : ''}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {childCount > 0 && (
+                                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isChildSelected
+                                        ? 'bg-blue-100 dark:bg-blue-900/70 text-blue-800 dark:text-blue-200'
+                                        : 'bg-slate-100 dark:bg-[#1e2330] text-slate-500 dark:text-slate-400'
+                                        }`}>
+                                        {childCount}
+                                      </span>
+                                    )}
+                                    {isChildSelected && (
+                                      <span className="material-symbols-outlined text-blue-700 dark:text-blue-400" style={{ fontSize: '16px' }}>
+                                        check
+                                      </span>
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
                     )}
-                  </button>
+                  </div>
                 );
               })}
             </nav>
@@ -855,7 +980,7 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
               <span className="material-symbols-outlined text-slate-400 mr-2" style={{ fontSize: '18px' }}>search</span>
               <input
                 className="bg-transparent border-none focus:ring-0 text-sm w-36 lg:w-48 outline-none text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-400"
-                placeholder={`Search ${activeCategory} tests...`}
+                placeholder={`Search ${currentExamType?.name || activeCategory || 'exam'} tests...`}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -903,24 +1028,59 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
       </header>
 
       {/* Mobile Exam Category Switcher Ribbon */}
-      <div className="md:hidden bg-white dark:bg-[#222736] border-b border-slate-200 dark:border-slate-700/60 pt-20 px-4 pb-2 flex gap-2 overflow-x-auto hide-scrollbar">
-        {examTypes.map((type) => {
-          const isSelected = activeCategory.toUpperCase() === type.exam_code.toUpperCase();
-          const count = getCategoryCount(type.exam_code);
-          return (
+      <div className="md:hidden bg-white dark:bg-[#222736] border-b border-slate-200 dark:border-slate-700/60 pt-20 px-4 pb-2 space-y-2">
+        <div className="flex gap-2 overflow-x-auto hide-scrollbar">
+          {examCategoryTree.map(({ parent, children }) => {
+            const isParentSelected = activeCategory.toUpperCase() === parent.exam_code.toUpperCase();
+            const hasSelectedChild = children.some(
+              (c) => c.exam_code.toUpperCase() === activeCategory.toUpperCase()
+            );
+            const isSelected = isParentSelected || hasSelectedChild;
+            const count = getCategoryCount(parent.exam_code);
+            return (
+              <button
+                key={parent.exam_code}
+                onClick={() => handleSelectCategory(parent.exam_code)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${isSelected
+                  ? 'bg-blue-900 dark:bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-[#1e2330] text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+                  }`}
+              >
+                <span>{parent.exam_code}</span>
+                {count > 0 && <span className="opacity-80 text-[10px]">({count})</span>}
+              </button>
+            );
+          })}
+        </div>
+
+        {activeTreeGroup && activeTreeGroup.children.length > 0 && (
+          <div className="flex gap-1.5 overflow-x-auto hide-scrollbar pt-1 border-t border-slate-100 dark:border-slate-700/50">
             <button
-              key={type.exam_code}
-              onClick={() => setActiveCategory(type.exam_code)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${isSelected
-                ? 'bg-blue-900 dark:bg-blue-600 text-white shadow-sm'
-                : 'bg-slate-100 dark:bg-[#1e2330] text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+              onClick={() => handleSelectCategory(activeTreeGroup.parent.exam_code)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${activeCategory.toUpperCase() === activeTreeGroup.parent.exam_code.toUpperCase()
+                ? 'bg-blue-100 dark:bg-blue-950/70 text-blue-900 dark:text-blue-300'
+                : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1e2330]'
                 }`}
             >
-              <span>{type.exam_code}</span>
-              {count > 0 && <span className="opacity-80 text-[10px]">({count})</span>}
+              All {activeTreeGroup.parent.exam_code}
             </button>
-          );
-        })}
+            {activeTreeGroup.children.map((child) => {
+              const isChildSelected = activeCategory.toUpperCase() === child.exam_code.toUpperCase();
+              return (
+                <button
+                  key={child.exam_code}
+                  onClick={() => handleSelectCategory(child.exam_code)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${isChildSelected
+                    ? 'bg-blue-100 dark:bg-blue-950/70 text-blue-900 dark:text-blue-300'
+                    : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1e2330]'
+                    }`}
+                >
+                  {child.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <main className="pt-8 md:pt-24 pb-20 px-4 md:px-8 max-w-[1440px] mx-auto min-h-screen">
@@ -1030,7 +1190,7 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
                 {/* Dynamic Subjects from Server-driven config */}
                 <div>
                   <label className="block text-sm font-semibold mb-3 text-slate-900 dark:text-slate-200">
-                    {activeCategory} Subjects
+                    {currentExamType?.name || activeCategory.replace(/_/g, ' ')} Subjects
                   </label>
                   <div className="flex flex-row lg:flex-col gap-4 lg:gap-2 overflow-x-auto lg:overflow-visible pb-2 lg:pb-0 hide-scrollbar">
                     {availableSubjects.map((subj) => (
@@ -1136,13 +1296,13 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
               {activeTutor ? (
                 <PromoBanner bannerUrl={activeTutor.banner_url} tutorName={activeTutor.name} />
               ) : (
-                <DefaultBanner activeCategory={activeCategory} categoryName={currentExamType.name} />
+                <DefaultBanner activeCategory={activeCategory} categoryName={currentExamType?.name} />
               )}
             </div>
 
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                Showing <span className="font-bold text-slate-900 dark:text-slate-100">{filteredExams.length}</span> mock tests for <span className="font-bold text-blue-900 dark:text-blue-400">{currentExamType.name || activeCategory}</span>
+                Showing <span className="font-bold text-slate-900 dark:text-slate-100">{filteredExams.length}</span> mock tests for <span className="font-bold text-blue-900 dark:text-blue-400">{currentExamType?.name || activeCategory}</span>
                 {activeTutor && (
                   <span className="text-blue-700 dark:text-blue-400 font-semibold ml-1">
                     by {activeTutor.name}
@@ -1173,8 +1333,8 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 min-h-[400px] content-start">
                 {paginatedExams.map((exam) => {
                   const meta = getExamMetadata(exam.title, exam.exam_code);
-                  const totalQuestions = exam.total_questions || currentExamType.total_questions || parseInt(meta.questions) || 75;
-                  const durationSecs = exam.duration_seconds || currentExamType.duration_seconds || 10800;
+                  const totalQuestions = exam.total_questions || currentExamType?.total_questions || parseInt(meta.questions) || 75;
+                  const durationSecs = exam.duration_seconds || currentExamType?.duration_seconds || 10800;
                   const matchedExamType = examTypes.find(t => t.exam_code.toUpperCase() === normalizeExamCategory(exam, examTypes).toUpperCase()) || currentExamType;
                   const posMarks = exam.positive_marks && exam.positive_marks > 0
                     ? exam.positive_marks
@@ -1294,7 +1454,7 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
                 <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto mb-6">
                   {hasReferral && activeView === 'teacher'
                     ? `There are currently no mock tests uploaded under ${activeCategory} by ${formattedTeacherName}. You can switch to explore all tests across the marketplace.`
-                    : `There are currently no question papers matching your filters for ${currentExamType.name || activeCategory}. Any newly uploaded papers will appear here automatically.`}
+                    : `There are currently no question papers matching your filters for ${currentExamType?.name || activeCategory}. Any newly uploaded papers will appear here automatically.`}
                 </p>
                 <div className="flex items-center justify-center gap-3">
                   {hasReferral && activeView === 'teacher' && (
@@ -1394,7 +1554,7 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
                   <li key={t.exam_code}>
                     <button
                       onClick={() => {
-                        setActiveCategory(t.exam_code);
+                        handleSelectCategory(t.exam_code);
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
                       className="hover:text-blue-900 dark:hover:text-blue-300 transition-colors cursor-pointer text-left"

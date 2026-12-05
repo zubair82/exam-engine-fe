@@ -17,7 +17,14 @@ import { Exam, ExamSession, AISuggestion, Subject, Question } from './types';
 import { useAuth } from './contexts/AuthContext';
 import { extractExamDurationSeconds } from './utils/durationUtils';
 import { evaluateQuestionAnswer } from './utils/questionEvaluation';
-import { resolveQuestionMarking, roundScore } from './utils/markingUtils';
+import {
+  addRational,
+  markToRational,
+  Rational,
+  rationalToScore,
+  resolveQuestionMarking,
+  subtractRational,
+} from './utils/markingUtils';
 import { resolveExamTypeConfig } from './services/examTypesService';
 
 const ProtectedRoute = ({ children, allowedRoles }: { children: React.ReactNode, allowedRoles?: string[] }) => {
@@ -294,7 +301,9 @@ export default function App() {
             topic: firstQ.tag,
             estimatedTimeSeconds: firstQ.estimated_time_seconds ?? firstQ.estimatedTimeSeconds,
             positiveMarks: qMarking.positiveMarks,
-            negativeMarks: qMarking.negativeMarks
+            negativeMarks: qMarking.negativeMarks,
+            positiveMarksFraction: qMarking.positiveMarksFraction,
+            negativeMarksFraction: qMarking.negativeMarksFraction
           };
         }
         return {
@@ -307,6 +316,8 @@ export default function App() {
           type: 'Single Choice Type',
           positiveMarks: paperMarking.positiveMarks,
           negativeMarks: paperMarking.negativeMarks,
+          positiveMarksFraction: paperMarking.positiveMarksFraction,
+          negativeMarksFraction: paperMarking.negativeMarksFraction,
           _isLoading: true
         };
       });
@@ -320,6 +331,8 @@ export default function App() {
         examCode: currentExamMeta?.exam_code || currentExamMeta?.category || '',
         positiveMarks: paperMarking.positiveMarks,
         negativeMarks: paperMarking.negativeMarks,
+        positiveMarksFraction: paperMarking.positiveMarksFraction,
+        negativeMarksFraction: paperMarking.negativeMarksFraction,
         questions: initialQuestions
       };
 
@@ -354,7 +367,9 @@ export default function App() {
                   topic: q.tag,
                   estimatedTimeSeconds: q.estimated_time_seconds ?? q.estimatedTimeSeconds,
                   positiveMarks: qMarking.positiveMarks,
-                  negativeMarks: qMarking.negativeMarks
+                  negativeMarks: qMarking.negativeMarks,
+                  positiveMarksFraction: qMarking.positiveMarksFraction,
+                  negativeMarksFraction: qMarking.negativeMarksFraction
                 };
               }
             });
@@ -500,7 +515,9 @@ export default function App() {
           solution: 'Solution not fetched.',
           type: type,
           positiveMarks: paperMarking.positiveMarks,
-          negativeMarks: paperMarking.negativeMarks
+          negativeMarks: paperMarking.negativeMarks,
+          positiveMarksFraction: paperMarking.positiveMarksFraction,
+          negativeMarksFraction: paperMarking.negativeMarksFraction
         };
       });
 
@@ -527,6 +544,8 @@ export default function App() {
         examCode: currentExamMeta?.exam_code || currentExamMeta?.category || '',
         positiveMarks: paperMarking.positiveMarks,
         negativeMarks: paperMarking.negativeMarks,
+        positiveMarksFraction: paperMarking.positiveMarksFraction,
+        negativeMarksFraction: paperMarking.negativeMarksFraction,
         questions: dummyQuestions
       };
 
@@ -576,23 +595,25 @@ export default function App() {
       });
 
       // Calculate score using resolved question/paper/exam_type marking rules
-      let calculatedScore = 0;
-      let calculatedMaxScore = 0;
+      let calculatedScoreRat: Rational = { num: 0n, den: 1n };
+      let calculatedMaxScoreRat: Rational = { num: 0n, den: 1n };
       dummyQuestions.forEach((q) => {
-        const { positiveMarks, negativeMarks } = resolveQuestionMarking(q, exam, examTypeConfig);
-        calculatedMaxScore += positiveMarks;
+        const marking = resolveQuestionMarking(q, exam, examTypeConfig);
+        const posRat = markToRational(marking.positiveMarks, marking.positiveMarksFraction);
+        const negRat = markToRational(marking.negativeMarks, marking.negativeMarksFraction);
+        calculatedMaxScoreRat = addRational(calculatedMaxScoreRat, posRat);
         const selected = parsedAnswers[q.id];
         const evalRes = evaluateQuestionAnswer(q.type, selected, q.correctOption, q.correctAnswerText);
         if (evalRes.isAttempted) {
           if (evalRes.isCorrect) {
-            calculatedScore += positiveMarks;
+            calculatedScoreRat = addRational(calculatedScoreRat, posRat);
           } else {
-            calculatedScore -= negativeMarks;
+            calculatedScoreRat = subtractRational(calculatedScoreRat, negRat);
           }
         }
       });
-      calculatedScore = roundScore(calculatedScore);
-      calculatedMaxScore = roundScore(calculatedMaxScore);
+      const calculatedScore = rationalToScore(calculatedScoreRat);
+      const calculatedMaxScore = rationalToScore(calculatedMaxScoreRat);
 
       let reportStats = undefined;
       if (report.session_metadata && report.session_metadata.correct_count !== undefined) {
@@ -774,9 +795,15 @@ export default function App() {
       });
 
       const totalScore = completedSession.score || 0;
-      const computedMaxScore = roundScore(
-        questions.reduce((sum, q) => sum + resolveQuestionMarking(q, activeExam).positiveMarks, 0)
-      );
+      let computedMaxScoreRat: Rational = { num: 0n, den: 1n };
+      questions.forEach((q) => {
+        const m = resolveQuestionMarking(q, activeExam);
+        computedMaxScoreRat = addRational(
+          computedMaxScoreRat,
+          markToRational(m.positiveMarks, m.positiveMarksFraction)
+        );
+      });
+      const computedMaxScore = rationalToScore(computedMaxScoreRat);
       const maxScore = completedSession.totalMarks ?? computedMaxScore;
       const totalTimeTaken = Object.values(completedSession.timeSpent).reduce((a, b) => a + b, 0);
       const accuracy = (correctCount + incorrectCount) > 0 ? (correctCount / (correctCount + incorrectCount)) * 100 : 0;
@@ -874,23 +901,25 @@ export default function App() {
 
           setActiveExam({ ...activeExam, questions: finalQuestions });
 
-          let score = 0;
-          let maxScore = 0;
+          let scoreRat: Rational = { num: 0n, den: 1n };
+          let maxScoreRat: Rational = { num: 0n, den: 1n };
           finalQuestions.forEach((q) => {
-            const { positiveMarks, negativeMarks } = resolveQuestionMarking(q, activeExam);
-            maxScore += positiveMarks;
+            const marking = resolveQuestionMarking(q, activeExam);
+            const posRat = markToRational(marking.positiveMarks, marking.positiveMarksFraction);
+            const negRat = markToRational(marking.negativeMarks, marking.negativeMarksFraction);
+            maxScoreRat = addRational(maxScoreRat, posRat);
             const selected = session.answers[q.id];
             const evalRes = evaluateQuestionAnswer(q.type, selected, q.correctOption, q.correctAnswerText);
             if (evalRes.isAttempted) {
               if (evalRes.isCorrect) {
-                score += positiveMarks;
+                scoreRat = addRational(scoreRat, posRat);
               } else {
-                score -= negativeMarks;
+                scoreRat = subtractRational(scoreRat, negRat);
               }
             }
           });
-          newSession.score = roundScore(score);
-          newSession.totalMarks = roundScore(maxScore);
+          newSession.score = rationalToScore(scoreRat);
+          newSession.totalMarks = rationalToScore(maxScoreRat);
         }
 
       } catch (err) {

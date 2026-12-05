@@ -16,6 +16,8 @@ export interface Question {
   estimatedTimeSeconds?: number;
   positiveMarks?: number;
   negativeMarks?: number;
+  positiveMarksFraction?: string | null;
+  negativeMarksFraction?: string | null;
   _isLoading?: boolean;
 }
 
@@ -28,6 +30,8 @@ export interface Exam {
   examCode?: string;
   positiveMarks?: number;
   negativeMarks?: number;
+  positiveMarksFraction?: string | null;
+  negativeMarksFraction?: string | null;
   questions: Question[];
 }
 
@@ -91,6 +95,8 @@ export interface ExamTypeConfig {
   total_marks?: number;
   positive_marks?: number;
   negative_marks?: number;
+  positive_marks_fraction?: string | null;
+  negative_marks_fraction?: string | null;
   display_order?: number;
   is_active?: boolean;
 }

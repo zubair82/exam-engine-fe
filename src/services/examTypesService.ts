@@ -1,4 +1,5 @@
 import { ExamTypeConfig } from '../types';
+import { parseMarkExpression } from '../utils/markingUtils';
 
 export const DEFAULT_EXAM_TYPES: ExamTypeConfig[] = [];
 
@@ -40,9 +41,17 @@ function mapExamTypeItem(item: any): ExamTypeConfig {
   const code = String(item?.exam_code || item?.code || item?.id || '').toUpperCase();
   const defaultMatch = DEFAULT_EXAM_TYPES.find((d) => d.exam_code === code);
   const subjects = parseSubjectsList(item?.subjects);
-  const rawPos = Number(item?.positive_marks ?? item?.positiveMarks);
-  const rawNeg = item?.negative_marks ?? item?.negativeMarks;
-  const parsedNeg = rawNeg !== undefined && rawNeg !== null && rawNeg !== '' ? Number(rawNeg) : NaN;
+  const parsedPos = parseMarkExpression(item?.positive_marks ?? item?.positiveMarks);
+  const parsedNeg = parseMarkExpression(item?.negative_marks ?? item?.negativeMarks);
+  const parsedTotalMarks = parseMarkExpression(item?.total_marks ?? item?.totalMarks);
+  const posFraction =
+    typeof item?.positive_marks_fraction === 'string' && item.positive_marks_fraction.trim()
+      ? item.positive_marks_fraction.trim()
+      : parsedPos?.fraction ?? null;
+  const negFraction =
+    typeof item?.negative_marks_fraction === 'string' && item.negative_marks_fraction.trim()
+      ? item.negative_marks_fraction.trim()
+      : parsedNeg?.fraction ?? null;
   const rawId = item?.id !== undefined && item?.id !== null ? Number(item.id) : defaultMatch?.id;
   const rawParentId =
     item?.parent_id !== undefined && item?.parent_id !== null
@@ -63,9 +72,11 @@ function mapExamTypeItem(item: any): ExamTypeConfig {
     subjects: subjects.length > 0 ? subjects : (defaultMatch?.subjects || ['Section 1', 'Section 2', 'Section 3']),
     duration_seconds: item?.duration_seconds || item?.durationSeconds || defaultMatch?.duration_seconds || 10800,
     total_questions: item?.total_questions || item?.totalQuestions || defaultMatch?.total_questions || 75,
-    total_marks: item?.total_marks || item?.totalMarks || defaultMatch?.total_marks || 300,
-    positive_marks: !Number.isNaN(rawPos) && rawPos > 0 ? rawPos : (defaultMatch?.positive_marks ?? 4),
-    negative_marks: !Number.isNaN(parsedNeg) && parsedNeg >= 0 ? parsedNeg : (defaultMatch?.negative_marks ?? 1),
+    total_marks: parsedTotalMarks && parsedTotalMarks.value > 0 ? parsedTotalMarks.value : (defaultMatch?.total_marks || 300),
+    positive_marks: parsedPos && parsedPos.value > 0 ? parsedPos.value : (defaultMatch?.positive_marks ?? 4),
+    negative_marks: parsedNeg && parsedNeg.value >= 0 ? parsedNeg.value : (defaultMatch?.negative_marks ?? 1),
+    positive_marks_fraction: posFraction,
+    negative_marks_fraction: negFraction,
     display_order: parsedOrder,
     is_active: item?.is_active !== undefined ? Boolean(item.is_active) : true,
   };

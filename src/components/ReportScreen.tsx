@@ -9,7 +9,15 @@ import {
   parseStudentOptionIndices, 
   evaluateQuestionAnswer 
 } from '../utils/questionEvaluation';
-import { resolveQuestionMarking, roundScore } from '../utils/markingUtils';
+import {
+  addRational,
+  markToRational,
+  Rational,
+  rationalToScore,
+  resolveQuestionMarking,
+  roundScore,
+  subtractRational,
+} from '../utils/markingUtils';
 
 interface ReportScreenProps {
   exam: Exam;
@@ -54,7 +62,7 @@ export default function ReportScreen({
   };
 
   // Local state to store fetched full questions
-  const [fullQuestions, setFullQuestions] = useState<Record<string | number, { correctOption: number, solution: string, diagrams?: string, answerText?: string, text?: string, options?: string[], estimatedTimeSeconds?: number, subject?: string, type?: string, positiveMarks?: number, negativeMarks?: number }>>({});
+  const [fullQuestions, setFullQuestions] = useState<Record<string | number, { correctOption: number, solution: string, diagrams?: string, answerText?: string, text?: string, options?: string[], estimatedTimeSeconds?: number, subject?: string, type?: string, positiveMarks?: number, negativeMarks?: number, positiveMarksFraction?: string | null, negativeMarksFraction?: string | null }>>({});
 
   const selectedQuestion = exam.questions[selectedSolutionIndex];
   const currentFullQ = fullQuestions[selectedQuestion?.id];
@@ -106,7 +114,9 @@ export default function ReportScreen({
               subject: fullQ.subject,
               type: fullQ.question_type || fullQ.type || selectedQuestion.type,
               positiveMarks: fullQ.positive_marks,
-              negativeMarks: fullQ.negative_marks
+              negativeMarks: fullQ.negative_marks,
+              positiveMarksFraction: fullQ.positive_marks_fraction ?? null,
+              negativeMarksFraction: fullQ.negative_marks_fraction ?? null
             }
           }));
         }
@@ -130,14 +140,15 @@ export default function ReportScreen({
     : Array.from(new Set(exam.questions.map((q) => normalizeSubject(q.subject)).filter(Boolean)));
   const orderedSubjects = baseSubjects.length > 0 ? baseSubjects : ['Physics', 'Chemistry', 'Mathematics'];
 
-  const subjectStats = new Map<string, { score: number; total: number; timeSpent: number }>();
+  const subjectStats = new Map<string, { scoreRat: Rational; totalRat: Rational; timeSpent: number }>();
+  const zeroRat = (): Rational => ({ num: 0n, den: 1n });
   orderedSubjects.forEach((s) => {
-    subjectStats.set(s, { score: 0, total: 0, timeSpent: 0 });
+    subjectStats.set(s, { scoreRat: zeroRat(), totalRat: zeroRat(), timeSpent: 0 });
   });
 
   let computedTotalTime = 0;
-  let computedObtained = 0;
-  let computedMaxScore = 0;
+  let computedObtainedRat: Rational = zeroRat();
+  let computedMaxScoreRat: Rational = zeroRat();
 
   exam.questions.forEach((q) => {
     const chosen = session.answers[q.id];
@@ -146,7 +157,9 @@ export default function ReportScreen({
     const ansText = fullQ?.answerText ?? q.correctAnswerText;
     const correctOpt = fullQ?.correctOption ?? q.correctOption;
     const { isAttempted, isCorrect } = evaluateQuestionAnswer(qType, chosen, correctOpt, ansText);
-    const { positiveMarks, negativeMarks } = resolveQuestionMarking(fullQ ?? q, exam);
+    const marking = resolveQuestionMarking(fullQ ?? q, exam);
+    const posRat = markToRational(marking.positiveMarks, marking.positiveMarksFraction);
+    const negRat = markToRational(marking.negativeMarks, marking.negativeMarksFraction);
 
     const normSubj = normalizeSubject(q.subject);
     const timeSpent = session.timeSpent[q.id] || 0;
@@ -157,23 +170,23 @@ export default function ReportScreen({
     ) || normSubj;
 
     if (!subjectStats.has(existingKey)) {
-      subjectStats.set(existingKey, { score: 0, total: 0, timeSpent: 0 });
+      subjectStats.set(existingKey, { scoreRat: zeroRat(), totalRat: zeroRat(), timeSpent: 0 });
     }
     const stat = subjectStats.get(existingKey)!;
-    stat.total += positiveMarks;
+    stat.totalRat = addRational(stat.totalRat, posRat);
     stat.timeSpent += timeSpent;
-    computedMaxScore += positiveMarks;
+    computedMaxScoreRat = addRational(computedMaxScoreRat, posRat);
 
     if (!isAttempted) {
       unattemptedCount++;
     } else if (isCorrect) {
       correctCount++;
-      stat.score += positiveMarks;
-      computedObtained += positiveMarks;
+      stat.scoreRat = addRational(stat.scoreRat, posRat);
+      computedObtainedRat = addRational(computedObtainedRat, posRat);
     } else {
       incorrectCount++;
-      stat.score -= negativeMarks;
-      computedObtained -= negativeMarks;
+      stat.scoreRat = subtractRational(stat.scoreRat, negRat);
+      computedObtainedRat = subtractRational(computedObtainedRat, negRat);
     }
   });
 
@@ -183,8 +196,8 @@ export default function ReportScreen({
     unattemptedCount = session.reportStats.unattemptedCount;
   }
 
-  const totalObtained = roundScore(session.score ?? computedObtained);
-  const maxScore = roundScore(session.totalMarks ?? computedMaxScore);
+  const totalObtained = roundScore(session.score ?? rationalToScore(computedObtainedRat));
+  const maxScore = roundScore(session.totalMarks ?? rationalToScore(computedMaxScoreRat));
   const accuracy = (correctCount + incorrectCount) > 0
     ? Math.round((correctCount / (correctCount + incorrectCount)) * 100)
     : 0;
@@ -219,8 +232,8 @@ export default function ReportScreen({
     }
 
     return Array.from(subjectStats.entries()).map(([subject, stat]) => {
-      const roundedScore = Math.max(0, roundScore(stat.score));
-      const roundedTotal = roundScore(stat.total);
+      const roundedScore = Math.max(0, rationalToScore(stat.scoreRat));
+      const roundedTotal = rationalToScore(stat.totalRat);
       const fraction = roundedTotal > 0 ? roundedScore / roundedTotal : 0.1;
       return {
         subject,

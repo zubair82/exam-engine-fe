@@ -3,7 +3,9 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import ThemeToggle from './ThemeToggle';
 import SscInstructionsView, { SscSectionInfo } from './SscInstructionsView';
+import RrbNtpcInstructionsView from './RrbNtpcInstructionsView';
 import { extractExamDurationSeconds } from '../utils/durationUtils';
+import { formatMarkDisplay, markToRational, rationalToScore, resolveQuestionMarking } from '../utils/markingUtils';
 import { resolveExamTypeConfig } from '../services/examTypesService';
 
 interface InstructionsScreenProps {
@@ -53,6 +55,35 @@ export function isSscExam(exam: any): boolean {
   );
 }
 
+export function isRrbNtpcExam(exam: any): boolean {
+  if (!exam) return false;
+  const meta = parseExamMetadataObject(exam);
+  const candidates = [
+    exam.category,
+    exam.exam_code,
+    exam.examCode,
+    exam.title,
+    exam.exam_name,
+    exam.name,
+    meta.category,
+    meta.exam_code,
+    meta.examCode,
+    meta.exam_type,
+    meta.examType,
+  ]
+    .filter(Boolean)
+    .map((val) => String(val).toUpperCase());
+
+  return candidates.some(
+    (val) =>
+      val === 'RRB_NTPC_GRADUATE' ||
+      val === 'RRB_NTPC' ||
+      val.startsWith('RRB_NTPC') ||
+      val.startsWith('RRB-NTPC') ||
+      (/\bRRB\b/.test(val) && /\bNTPC\b/.test(val))
+  );
+}
+
 export default function InstructionsScreen({ onProceed, durationSeconds }: InstructionsScreenProps) {
   const { paperId } = useParams<{ paperId: string }>();
   const navigate = useNavigate();
@@ -61,7 +92,10 @@ export default function InstructionsScreen({ onProceed, durationSeconds }: Instr
   const [durationMins, setDurationMins] = useState(() => durationSeconds ? Math.round(durationSeconds / 60) : 180);
   const [examTitle, setExamTitle] = useState<string>('');
   const [isSsc, setIsSsc] = useState(false);
+  const [isRrbNtpc, setIsRrbNtpc] = useState(false);
   const [totalQuestions, setTotalQuestions] = useState<number>(100);
+  const [totalMarks, setTotalMarks] = useState<number>(100);
+  const [positiveMarking, setPositiveMarking] = useState<string | number>('1');
   const [negativeMarking, setNegativeMarking] = useState<string | number>('0.50');
   const [sscSections, setSscSections] = useState<SscSectionInfo[] | undefined>(undefined);
   const [loadingExam, setLoadingExam] = useState<boolean>(() => Boolean(paperId));
@@ -93,12 +127,14 @@ export default function InstructionsScreen({ onProceed, durationSeconds }: Instr
           if (exam) {
             const meta = parseExamMetadataObject(exam);
             const sscDetected = isSscExam(exam);
+            const rrbNtpcDetected = isRrbNtpcExam(exam);
             setIsSsc(sscDetected);
+            setIsRrbNtpc(rrbNtpcDetected);
             if (exam.title) setExamTitle(exam.title);
 
             const durSecs = extractExamDurationSeconds(
               exam,
-              durationSeconds || (sscDetected ? 3600 : 10800)
+              durationSeconds || (rrbNtpcDetected ? 5400 : sscDetected ? 3600 : 10800)
             );
             const totalMins = Math.round(durSecs / 60);
             setDurationMins(totalMins);
@@ -108,16 +144,30 @@ export default function InstructionsScreen({ onProceed, durationSeconds }: Instr
               exam.totalQuestions ||
               meta.total_questions ||
               meta.totalQuestions ||
-              (sscDetected ? 100 : 75)
+              (rrbNtpcDetected || sscDetected ? 100 : 75)
             );
-            const resolvedTotalQuestions = !Number.isNaN(qCount) && qCount > 0 ? qCount : (sscDetected ? 100 : 75);
+            const resolvedTotalQuestions =
+              !Number.isNaN(qCount) && qCount > 0 ? qCount : (rrbNtpcDetected || sscDetected ? 100 : 75);
             setTotalQuestions(resolvedTotalQuestions);
 
-            const examTypeConfig = sscDetected || exam.positive_marks === undefined || exam.negative_marks === undefined
-              ? await resolveExamTypeConfig(exam, token)
-              : null;
+            const examTypeConfig =
+              sscDetected || rrbNtpcDetected || exam.positive_marks === undefined || exam.negative_marks === undefined
+                ? await resolveExamTypeConfig(exam, token)
+                : null;
 
+            const resolvedMarking = resolveQuestionMarking(null, exam, examTypeConfig);
+            setPositiveMarking(
+              formatMarkDisplay(resolvedMarking.positiveMarks, resolvedMarking.positiveMarksFraction, '1')
+            );
+
+            const rawNegFrac =
+              exam.negative_marks_fraction ??
+              exam.negativeMarksFraction ??
+              meta.negative_marks_fraction ??
+              resolvedMarking.negativeMarksFraction ??
+              examTypeConfig?.negative_marks_fraction;
             const rawNeg =
+              rawNegFrac ??
               exam.negative_marks ??
               exam.negativeMarks ??
               meta.negative_marks ??
@@ -126,24 +176,39 @@ export default function InstructionsScreen({ onProceed, durationSeconds }: Instr
               exam.negative_marking ??
               exam.negativeMarking ??
               examTypeConfig?.negative_marks;
-            if (rawNeg !== undefined && rawNeg !== null && String(rawNeg).trim() !== '') {
-              setNegativeMarking(rawNeg);
-            }
 
-            const rawPos = Number(
-              exam.positive_marks ??
-              exam.positiveMarks ??
-              meta.positive_marks ??
-              examTypeConfig?.positive_marks ??
-              (sscDetected ? 2 : 4)
+            const posRat = markToRational(resolvedMarking.positiveMarks, resolvedMarking.positiveMarksFraction);
+            const rawTotalMarks = Number(
+              exam.total_marks ??
+                exam.totalMarks ??
+                meta.total_marks ??
+                meta.totalMarks ??
+                examTypeConfig?.total_marks
             );
-            const resolvedPos = !Number.isNaN(rawPos) && rawPos > 0 ? rawPos : (sscDetected ? 2 : 4);
+            setTotalMarks(
+              !Number.isNaN(rawTotalMarks) && rawTotalMarks > 0
+                ? rawTotalMarks
+                : rationalToScore({ num: posRat.num * BigInt(resolvedTotalQuestions), den: posRat.den })
+            );
+
+            if (rrbNtpcDetected && (rawNegFrac === '1/3' || Math.abs(resolvedMarking.negativeMarks - 1 / 3) < 0.005)) {
+              setNegativeMarking('1/3');
+            } else if (rawNegFrac || (rawNeg !== undefined && rawNeg !== null && String(rawNeg).trim() !== '')) {
+              setNegativeMarking(formatMarkDisplay(rawNeg, rawNegFrac, rrbNtpcDetected ? '1/3' : '0.50'));
+            } else if (rrbNtpcDetected) {
+              setNegativeMarking('1/3');
+            }
 
             const rawSections = meta.sections || exam.sections;
             if (Array.isArray(rawSections) && rawSections.length > 0) {
               const parsedSections: SscSectionInfo[] = rawSections.map((s: any, idx: number) => {
                 const secQuestions = Number(s.questions || s.number_of_questions || s.total_questions || 0);
-                const secMarks = Number(s.max_marks || s.maximum_marks || s.marks || Math.round(secQuestions * resolvedPos * 100) / 100);
+                const secMarks = Number(
+                  s.max_marks ||
+                    s.maximum_marks ||
+                    s.marks ||
+                    rationalToScore({ num: posRat.num * BigInt(secQuestions), den: posRat.den })
+                );
                 const secMins = Number(s.duration_minutes || s.duration || Math.max(1, Math.round(totalMins / rawSections.length)));
                 return {
                   section: String(s.section || s.code || `PART-${String.fromCharCode(65 + idx)}`),
@@ -169,7 +234,7 @@ export default function InstructionsScreen({ onProceed, durationSeconds }: Instr
                       section: `PART-${String.fromCharCode(65 + idx)}`,
                       subject: subjName,
                       questions: secQuestions,
-                      maxMarks: Math.round(secQuestions * resolvedPos * 100) / 100,
+                      maxMarks: rationalToScore({ num: posRat.num * BigInt(secQuestions), den: posRat.den }),
                       durationMinutes: baseMins + (idx < remMins ? 1 : 0),
                     };
                   })
@@ -236,6 +301,25 @@ export default function InstructionsScreen({ onProceed, durationSeconds }: Instr
         {fullscreenModal}
         <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
       </div>
+    );
+  }
+
+  if (isRrbNtpc) {
+    return (
+      <>
+        {fullscreenModal}
+        <RrbNtpcInstructionsView
+          examTitle={examTitle || 'RRB NTPC Graduate Level I'}
+          durationMins={durationMins}
+          totalQuestions={totalQuestions}
+          totalMarks={totalMarks}
+          positiveMarking={positiveMarking}
+          negativeMarking={negativeMarking}
+          onStartExam={() => {
+            if (paperId) onProceed(Number(paperId));
+          }}
+        />
+      </>
     );
   }
 

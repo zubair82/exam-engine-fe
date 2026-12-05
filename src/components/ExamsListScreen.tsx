@@ -40,6 +40,8 @@ export interface ExamItem {
   is_purchased?: boolean;
   positive_marks?: number;
   negative_marks?: number;
+  positive_marks_fraction?: string | null;
+  negative_marks_fraction?: string | null;
   has_negative_marking?: boolean;
 }
 
@@ -455,6 +457,8 @@ export default function ExamsListScreen({ onStartExam, onViewReport }: ExamsList
             is_purchased: isPurchased,
             positive_marks: e.positive_marks !== undefined ? Number(e.positive_marks) : undefined,
             negative_marks: e.negative_marks !== undefined ? Number(e.negative_marks) : undefined,
+            positive_marks_fraction: e.positive_marks_fraction ?? null,
+            negative_marks_fraction: e.negative_marks_fraction ?? null,
             has_negative_marking: e.has_negative_marking
           };
         }) : [];

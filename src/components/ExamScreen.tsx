@@ -862,26 +862,64 @@ export default function ExamScreen({
             </div>
           </div>
 
-          <div className="flex bg-slate-50 dark:bg-[#1e2330] border-b border-slate-200 dark:border-slate-700/60 shrink-0 overflow-x-auto hide-scrollbar">
-            {subjectsList.map((sub) => (
-              <button
-                key={sub}
-                onClick={() => handleSwitchSubject(sub)}
-                title={sub}
-                className={`${subjectsList.length <= 3 ? 'flex-1' : 'shrink-0 px-3'} py-3 font-bold text-xs tracking-wide transition-all uppercase text-center whitespace-nowrap cursor-pointer ${activeSubject.toLowerCase() === sub.toLowerCase()
-                  ? 'text-blue-900 dark:text-blue-400 border-b-2 border-blue-900 dark:border-blue-500 bg-blue-50/50 dark:bg-blue-950/40'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/50 dark:hover:bg-[#252b3b]'
-                  }`}
-              >
-                {sub}
-              </button>
-            ))}
-          </div>
+          {/* Subject / Section Selector */}
+          {subjectsList.length <= 3 && subjectsList.every((s) => s.length <= 13) ? (
+            <div className="flex bg-slate-50 dark:bg-[#1e2330] border-b border-slate-200 dark:border-slate-700/60 divide-x divide-slate-200/70 dark:divide-slate-700/50 shrink-0">
+              {subjectsList.map((sub) => (
+                <button
+                  key={sub}
+                  onClick={() => handleSwitchSubject(sub)}
+                  title={sub}
+                  className={`flex-1 min-w-0 px-2.5 py-3 font-bold text-xs tracking-wide transition-all uppercase text-center truncate cursor-pointer ${activeSubject.toLowerCase() === sub.toLowerCase()
+                    ? 'text-blue-900 dark:text-blue-400 border-b-2 border-blue-900 dark:border-blue-500 bg-blue-50/50 dark:bg-blue-950/40'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/50 dark:hover:bg-[#252b3b]'
+                    }`}
+                >
+                  {sub}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="p-2.5 bg-slate-50/90 dark:bg-[#1e2330] border-b border-slate-200 dark:border-slate-700/60 shrink-0">
+              <div className="grid grid-cols-2 gap-1.5">
+                {subjectsList.map((sub) => {
+                  const isSubActive = activeSubject.toLowerCase() === sub.toLowerCase();
+                  const subCount = exam.questions.filter(
+                    (q) => q.subject.toLowerCase() === sub.toLowerCase()
+                  ).length;
+
+                  return (
+                    <button
+                      key={sub}
+                      onClick={() => handleSwitchSubject(sub)}
+                      title={sub}
+                      className={`px-2.5 py-2 rounded-lg border text-left transition-all cursor-pointer flex items-center justify-between gap-1.5 min-w-0 ${isSubActive
+                        ? 'bg-blue-900 dark:bg-blue-600 border-blue-900 dark:border-blue-500 text-white shadow-xs'
+                        : 'bg-white dark:bg-[#252b3b] border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-300 dark:hover:border-blue-500/60 hover:bg-blue-50/40 dark:hover:bg-[#2c3347]'
+                        }`}
+                    >
+                      <span className="text-[11px] font-bold leading-snug line-clamp-2 break-words min-w-0">
+                        {sub}
+                      </span>
+                      <span
+                        className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isSubActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-100 dark:bg-[#1e2330] text-slate-500 dark:text-slate-400'
+                          }`}
+                      >
+                        {subCount}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Active Palette Header and Stats */}
-          <div className="p-4 bg-blue-50 dark:bg-[#1e2330] text-blue-900 dark:text-blue-300 text-xs font-bold flex justify-between items-center border-b border-slate-200 dark:border-slate-700/60">
-            <span className="tracking-wide uppercase">{activeSubject}</span>
-            <span className="bg-white dark:bg-[#252b3b] text-blue-900 dark:text-blue-300 border border-blue-100 dark:border-slate-700 px-2 py-0.5 rounded text-[10px] font-bold">
+          <div className="px-4 py-3 bg-blue-50 dark:bg-[#1e2330] text-blue-900 dark:text-blue-300 text-xs font-bold flex justify-between items-center gap-2 border-b border-slate-200 dark:border-slate-700/60 shrink-0">
+            <span className="tracking-wide uppercase min-w-0 break-words leading-snug">{activeSubject}</span>
+            <span className="shrink-0 bg-white dark:bg-[#252b3b] text-blue-900 dark:text-blue-300 border border-blue-100 dark:border-slate-700 px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap">
               {exam.questions.filter((q) => q.subject.toLowerCase() === activeSubject.toLowerCase()).length} Questions
             </span>
           </div>

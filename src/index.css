@@ -120,15 +120,61 @@ html.dark,
     max-width: 100%;
   }
 
-  .katex-math {
-    display: inline-block;
-    max-width: 100%;
-    vertical-align: middle;
-  }
-
   .dark .katex {
     color: #e2e8f0;
   }
+}
+
+/* Unlayered overrides so KaTeX inline text wraps naturally instead of shrinking to width: min-content */
+.katex-math {
+  display: inline;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.katex-math-display {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+}
+
+.katex-math:not(.katex-math-display) .katex {
+  white-space: normal;
+  max-width: 100%;
+}
+
+.katex-math:not(.katex-math-display) .katex .katex-html {
+  white-space: normal;
+}
+
+.katex-math:not(.katex-math-display) .katex .base {
+  display: inline;
+  white-space: normal;
+  width: auto;
+}
+
+.katex-math:not(.katex-math-display) .katex .mord.text {
+  white-space: normal;
+}
+
+.katex-math:not(.katex-math-display) .katex .mtable {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.katex-math:not(.katex-math-display) .katex .mfrac,
+.katex-math:not(.katex-math-display) .katex .sqrt,
+.katex-math:not(.katex-math-display) .katex .vlist-t,
+.katex-math:not(.katex-math-display) .katex .accent,
+.katex-math:not(.katex-math-display) .katex .op-limits {
+  white-space: nowrap;
 }
 
 /* Legal Prose Content Styling for Markdown Rendering */

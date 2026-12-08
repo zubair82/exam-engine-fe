@@ -247,16 +247,21 @@ export const renderPreviewHtml = (text: any, diagramsText?: any) => {
           const lines = splitLatexLines(mathParts[i]);
           const renderedLines = lines.map(line => {
             try {
-              return katex.renderToString(line, {
+              const katexHtml = katex.renderToString(line, {
                 displayMode: isDisplay,
                 throwOnError: false
               });
+              // KaTeX converts spaces inside \text{...} to non-breaking spaces (\u00A0),
+              // preventing long inline text sentences from wrapping across lines.
+              return isDisplay ? katexHtml : katexHtml.replace(/\u00A0/g, ' ');
             } catch (e) {
               return `<span class="text-red-500">${escapeHtml(line)}</span>`;
             }
           });
           const rendered = renderedLines.join(' ');
-          html += `<span class="katex-math inline leading-normal break-words">${rendered}</span>`;
+          html += isDisplay
+            ? `<span class="katex-math katex-math-display block leading-normal">${rendered}</span>`
+            : `<span class="katex-math inline leading-normal break-words">${rendered}</span>`;
         }
       } else {
         html += renderDiagram(mathParts[i]);

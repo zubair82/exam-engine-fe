@@ -9,10 +9,10 @@ interface MathTextProps {
 
 export const MathText = ({ text, diagramsText, className = '' }: MathTextProps & { className?: string }) => {
   if (!text) return null;
-  
+
   const html = renderPreviewHtml(text, diagramsText);
-  
+
   return (
-    <span className={`inline leading-relaxed ${className}`} dangerouslySetInnerHTML={{ __html: html }} />
+    <span className={`inline leading-relaxed break-words whitespace-normal max-w-full ${className}`} dangerouslySetInnerHTML={{ __html: html }} />
   );
 };

@@ -669,10 +669,10 @@ export default function ExamScreen({
             {/* Question Stem Text */}
             <div 
               style={{ height: `${questionHeight}%` }}
-              className="overflow-y-auto p-4 sm:p-6"
+              className="overflow-y-auto overflow-x-hidden p-4 sm:p-6"
             >
-              <div className="text-slate-900 dark:text-slate-200 leading-relaxed font-normal text-base w-full max-w-full overflow-x-auto">
-                <div className="break-words leading-relaxed"><MathText text={activeQuestion.text} diagramsText={activeQuestion.diagrams} /></div>
+              <div className="text-slate-900 dark:text-slate-200 leading-relaxed font-normal text-base w-full max-w-full min-w-0">
+                <div className="break-words whitespace-normal leading-relaxed"><MathText text={activeQuestion.text} diagramsText={activeQuestion.diagrams} /></div>
               </div>
             </div>
 
@@ -687,7 +687,7 @@ export default function ExamScreen({
             {/* Answer Options or Numerical Input */}
             <div 
               style={{ height: `${100 - questionHeight}%` }}
-              className="overflow-y-auto p-4 sm:p-6 bg-slate-50/50 dark:bg-[#1e2330]/50"
+              className="overflow-y-auto overflow-x-hidden p-4 sm:p-6 bg-slate-50/50 dark:bg-[#1e2330]/50"
             >
               <div className="flex flex-col gap-3 w-full max-w-full">
                 {activeQuestion.type?.toLowerCase().includes('numerical') ? (
@@ -743,7 +743,7 @@ export default function ExamScreen({
                           </div>
                         )}
 
-                        <div className={`text-sm leading-relaxed flex-1 min-w-0 max-w-full overflow-x-auto ${isSelected ? 'text-blue-900 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-200'}`}>
+                        <div className={`text-sm leading-relaxed flex-1 min-w-0 max-w-full overflow-x-hidden break-words whitespace-normal ${isSelected ? 'text-blue-900 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-200'}`}>
                           <MathText text={optionStr} diagramsText={activeQuestion.diagrams} />
                         </div>
                       </button>

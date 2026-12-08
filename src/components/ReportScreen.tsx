@@ -3,11 +3,11 @@ import { Award, ArrowLeft, Clock, Sparkles, AlertCircle, Check, XCircle } from '
 import { MathText } from './MathText';
 import { Exam, ExamSession, AISuggestion } from '../types';
 import ThemeToggle from './ThemeToggle';
-import { 
-  isMultipleSelectQuestion, 
-  parseCorrectOptionIndices, 
-  parseStudentOptionIndices, 
-  evaluateQuestionAnswer 
+import {
+  isMultipleSelectQuestion,
+  parseCorrectOptionIndices,
+  parseStudentOptionIndices,
+  evaluateQuestionAnswer
 } from '../utils/questionEvaluation';
 import {
   addRational,
@@ -618,8 +618,8 @@ export default function ReportScreen({
 
             {/* Left grid question navigator (Colspan 4) -> Slider on mobile */}
             {showMobileReviewGrid && (
-              <div 
-                className="fixed inset-0 bg-black/50 z-40 lg:hidden" 
+              <div
+                className="fixed inset-0 bg-black/50 z-40 lg:hidden"
                 onClick={() => setShowMobileReviewGrid(false)}
               />
             )}
@@ -672,7 +672,7 @@ export default function ReportScreen({
             <div className="lg:col-span-8 p-2 sm:p-4 flex flex-col justify-start overflow-y-auto max-h-[520px] gap-6 text-slate-800 dark:text-slate-200 min-w-0">
 
               {/* Mobile Question Palette Button */}
-              <button 
+              <button
                 onClick={() => setShowMobileReviewGrid(true)}
                 className="lg:hidden w-full flex justify-center items-center gap-2 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 hover:bg-blue-100 px-3 py-2.5 rounded-xl font-bold text-sm shadow-sm transition-all active:scale-95 cursor-pointer"
               >
@@ -693,7 +693,7 @@ export default function ReportScreen({
                 </div>
 
                 {/* Question body text */}
-                <div className="text-sm font-medium leading-relaxed break-words text-slate-900 dark:text-slate-100 min-w-0 max-w-full overflow-x-auto">
+                <div className="text-sm font-medium leading-relaxed break-words whitespace-normal text-slate-900 dark:text-slate-100 min-w-0 max-w-full overflow-x-hidden">
                   <MathText text={currentFullQ?.text ?? selectedQuestion.text} diagramsText={actualDiagrams} />
                 </div>
 
@@ -751,16 +751,15 @@ export default function ReportScreen({
                           key={idx}
                           className={`p-3 border rounded-xl flex items-center justify-between gap-3 min-w-0 max-w-full overflow-hidden ${optClass}`}
                         >
-                          <div className="flex-1 min-w-0 overflow-x-auto">
+                          <div className="flex-1 min-w-0 overflow-x-hidden break-words whitespace-normal">
                             <MathText text={opt} diagramsText={actualDiagrams} />
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                             {isChosenOption && (
-                              <span className={`text-[9px] font-bold px-2 py-0.5 rounded uppercase tracking-wide flex items-center gap-0.5 ${
-                                isCorrectOption 
-                                  ? 'text-blue-700 dark:text-blue-400 bg-blue-100 dark:bg-blue-950/80 border border-blue-200 dark:border-blue-800'
-                                  : 'text-red-700 dark:text-rose-400 bg-red-100 dark:bg-rose-950/80 border border-red-200 dark:border-rose-800'
-                              }`}>
+                              <span className={`text-[9px] font-bold px-2 py-0.5 rounded uppercase tracking-wide flex items-center gap-0.5 ${isCorrectOption
+                                ? 'text-blue-700 dark:text-blue-400 bg-blue-100 dark:bg-blue-950/80 border border-blue-200 dark:border-blue-800'
+                                : 'text-red-700 dark:text-rose-400 bg-red-100 dark:bg-rose-950/80 border border-red-200 dark:border-rose-800'
+                                }`}>
                                 {isCorrectOption ? <Check className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
                                 Your Selection
                               </span>
@@ -784,7 +783,7 @@ export default function ReportScreen({
                     <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                     <span className="text-sm font-bold text-blue-900 dark:text-blue-300">Step-by-step Solution</span>
                   </div>
-                  <div className="text-xs text-blue-800 dark:text-blue-200 leading-relaxed font-medium whitespace-pre-wrap min-w-0 max-w-full overflow-x-auto">
+                  <div className="text-xs text-blue-800 dark:text-blue-200 leading-relaxed font-medium whitespace-pre-wrap break-words min-w-0 max-w-full overflow-x-hidden">
                     <MathText text={actualSolution} diagramsText={actualDiagrams} />
                   </div>
                 </div>

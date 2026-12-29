@@ -188,11 +188,13 @@ html.dark,
   line-height: 1.625;
   margin-bottom: 1.5rem;
 }
+
 .dark .legal-prose blockquote {
   background-color: rgba(23, 37, 84, 0.4);
   border-color: rgba(30, 58, 138, 0.5);
   color: #93c5fd;
 }
+
 .legal-prose h2 {
   font-size: 1.25rem;
   font-weight: 700;
@@ -203,9 +205,11 @@ html.dark,
   align-items: center;
   gap: 0.5rem;
 }
+
 .dark .legal-prose h2 {
   color: #f1f5f9;
 }
+
 .legal-prose h3 {
   font-size: 0.95rem;
   font-weight: 700;
@@ -213,9 +217,11 @@ html.dark,
   margin-top: 1.25rem;
   margin-bottom: 0.5rem;
 }
+
 .dark .legal-prose h3 {
   color: #e2e8f0;
 }
+
 .legal-prose p {
   font-size: 0.875rem;
   color: #475569;
@@ -223,9 +229,11 @@ html.dark,
   margin-top: 0.5rem;
   margin-bottom: 0.75rem;
 }
+
 .dark .legal-prose p {
   color: #cbd5e1;
 }
+
 .legal-prose ul {
   list-style-type: disc;
   padding-left: 1.25rem;
@@ -234,34 +242,42 @@ html.dark,
   font-size: 0.875rem;
   color: #475569;
 }
+
 .dark .legal-prose ul {
   color: #cbd5e1;
 }
+
 .legal-prose li {
   margin-bottom: 0.5rem;
   line-height: 1.625;
 }
+
 .legal-prose hr {
   border: 0;
   border-top: 1px solid #f1f5f9;
   margin-top: 1.75rem;
   margin-bottom: 1.75rem;
 }
+
 .dark .legal-prose hr {
   border-top-color: #1e293b;
 }
+
 .legal-prose a {
   color: #2563eb;
   font-weight: 600;
   text-decoration: underline;
 }
+
 .dark .legal-prose a {
   color: #60a5fa;
 }
+
 .legal-prose strong {
   font-weight: 700;
   color: #0f172a;
 }
+
 .dark .legal-prose strong {
   color: #f8fafc;
 }

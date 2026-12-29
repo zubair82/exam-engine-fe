@@ -177,11 +177,16 @@ export const openRazorpayCheckout = async ({
       orderData.key_id ||
       orderRes.key_id ||
       orderRes.data?.key_id ||
-      import.meta.env.VITE_RAZORPAY_KEY_ID ||
-      'rzp_test_TfqCUTSu39gbr9';
+      import.meta.env.VITE_RAZORPAY_KEY_ID;
 
     if (!orderId) {
       throw new Error('Order ID was not received from backend server.');
+    }
+
+    // No hardcoded fallback: a missing key must fail loudly instead of silently opening test-mode checkout.
+    if (!razorpayKey) {
+      console.error('Razorpay key ID is not configured: the backend sent no key_id and VITE_RAZORPAY_KEY_ID is not set.');
+      throw new Error('Payments are temporarily unavailable. Please try again later or contact support.');
     }
 
     // Step 3: Initialize checkout options

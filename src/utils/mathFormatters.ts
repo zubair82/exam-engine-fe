@@ -104,6 +104,30 @@ export const splitLatexLines = (str: string) => {
   return parts.filter(p => p !== ''); // Remove any empty parts
 };
 
+// Builds a safe <img> tag for markdown images in question content.
+// alt and url may arrive raw or already HTML-escaped, so they are decoded once and escaped again
+// (the resulting attribute values are the same as before). Only http(s), data:image/ and relative
+// URLs are allowed; anything else (e.g. javascript:) is dropped and only the alt text is shown.
+const decodeBasicEntities = (s: string) =>
+  s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+const escapeAttr = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+const isSafeImageUrl = (url: string) => {
+  const u = url.trim().replace(/[\u0000-\u001F\u007F\s]+/g, '');
+  if (/^(https?:|data:image\/)/i.test(u)) return true;
+  // Relative URLs (no scheme) are fine; any other scheme is not.
+  return !/^[a-z][a-z0-9+.-]*:/i.test(u);
+};
+
+const buildImgTag = (alt: string, url: string) => {
+  const rawAlt = decodeBasicEntities(alt);
+  const rawUrl = decodeBasicEntities(url).trim();
+  if (!isSafeImageUrl(rawUrl)) return escapeAttr(rawAlt);
+  return `<img src="${escapeAttr(rawUrl)}" alt="${escapeAttr(rawAlt)}" class="max-w-full rounded-md shadow-sm my-2 border border-slate-200" />`;
+};
+
 export const renderPreviewHtml = (text: any, diagramsText?: any) => {
   if (text === null || text === undefined || text === '') return '';
 
@@ -132,14 +156,16 @@ export const renderPreviewHtml = (text: any, diagramsText?: any) => {
     }
   }
 
-  const escapeHtml = (s: string) => s.replace(/\\([%$_&#{}])/g, "$1").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // Quotes are escaped too, so text from question content can never break out of an HTML attribute.
+  // Browsers display &quot; and &#39; as ordinary quote characters, so visible text is unchanged.
+  const escapeHtml = (s: string) => s.replace(/\\([%$_&#{}])/g, "$1").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
   const renderDiagram = (tag: string) => {
     const markdown = diagramMap.get(tag);
     if (!markdown) return escapeHtml(tag);
     const imgMatch = markdown.match(/!\[(.*?)\]\(([^)]+)\)/);
     if (imgMatch) {
-      return `<img src="${imgMatch[2]}" alt="${imgMatch[1]}" class="max-w-full rounded-md shadow-sm my-2 border border-slate-200" />`;
+      return buildImgTag(imgMatch[1], imgMatch[2]);
     }
     return escapeHtml(tag);
   };
@@ -163,7 +189,7 @@ export const renderPreviewHtml = (text: any, diagramsText?: any) => {
         // Handle markdown bold
         escaped = escaped.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
         // Handle markdown images
-        escaped = escaped.replace(/!\[(.*?)\]\((.*?)\)/g, '<img src="$2" alt="$1" class="max-w-full rounded-md shadow-sm my-2 border border-slate-200" />');
+        escaped = escaped.replace(/!\[(.*?)\]\((.*?)\)/g, (_m, alt, url) => buildImgTag(alt, url));
         html += escaped;
       } else {
         html += renderDiagram(plainParts[i]);
@@ -281,7 +307,7 @@ export const renderPreviewHtml = (text: any, diagramsText?: any) => {
       // Handle markdown bold
       escaped = escaped.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
       // Handle markdown images
-      escaped = escaped.replace(/!\[(.*?)\]\((.*?)\)/g, '<img src="$2" alt="$1" class="max-w-full rounded-md shadow-sm my-2 border border-slate-200" />');
+      escaped = escaped.replace(/!\[(.*?)\]\((.*?)\)/g, (_m, alt, url) => buildImgTag(alt, url));
       html += escaped;
     } else {
       html += renderDiagram(finalParts[i]);
@@ -289,7 +315,7 @@ export const renderPreviewHtml = (text: any, diagramsText?: any) => {
   }
 
   // Parse markdown images ![alt](url)
-  html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1" class="max-w-full rounded-md shadow-sm my-2 border border-slate-200" />');
+  html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt, url) => buildImgTag(alt, url));
 
   return html.replace(/\n/g, '<br/>');
 };

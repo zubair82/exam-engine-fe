@@ -60,7 +60,7 @@ export default function ExamScreen({
   }, [navigate]);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [showFullscreenPopup, setShowFullscreenPopup] = useState(!document.fullscreenElement);
-  
+
   // Resizable split pane state
   const [questionHeight, setQuestionHeight] = useState(50); // percentage
   const containerRef = useRef<HTMLDivElement>(null);
@@ -104,7 +104,7 @@ export default function ExamScreen({
         try {
           const res = await fetch(`${import.meta.env.VITE_EXAM_API_URL || 'http://localhost:8080'}/api/v1/exam/session/violation`, {
             method: 'POST',
-            headers: { 
+            headers: {
               'Content-Type': 'application/json',
               'Authorization': `Bearer ${localStorage.getItem('auth_token')}`
             },
@@ -176,7 +176,7 @@ export default function ExamScreen({
         setQuestionHeight(newHeight);
       }
     };
-    
+
     const handlePointerUp = () => {
       if (isDraggingRef.current) {
         isDraggingRef.current = false;
@@ -187,7 +187,7 @@ export default function ExamScreen({
 
     document.addEventListener('pointermove', handlePointerMove);
     document.addEventListener('pointerup', handlePointerUp);
-    
+
     return () => {
       document.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('pointerup', handlePointerUp);
@@ -368,7 +368,7 @@ export default function ExamScreen({
   const handleSaveAndMarkForReview = () => {
     const updatedStatuses = { ...session.statuses };
     const hasAnswer = session.answers[activeQuestion.id] !== undefined;
-    
+
     updatedStatuses[activeQuestion.id] = hasAnswer ? 'answered_marked' : 'marked';
 
     onUpdateSession({
@@ -654,7 +654,7 @@ export default function ExamScreen({
               <div className="md:hidden">
                 <ThemeToggle size="sm" />
               </div>
-              <button 
+              <button
                 onClick={() => setShowMobileQuestionsPane(true)}
                 className="lg:hidden flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-700 text-white px-3 py-1.5 rounded-md font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer"
               >
@@ -667,17 +667,17 @@ export default function ExamScreen({
           {/* Active Question Content */}
           <div ref={containerRef} className="flex-1 flex flex-col min-h-0 relative bg-white dark:bg-[#1a1e29] transition-colors duration-200">
             {/* Question Stem Text */}
-            <div 
+            <div
               style={{ height: `${questionHeight}%` }}
               className="overflow-y-auto overflow-x-hidden p-4 sm:p-6"
             >
               <div className="text-slate-900 dark:text-slate-200 leading-relaxed font-normal text-base w-full max-w-full min-w-0">
-                <div className="break-words whitespace-normal leading-relaxed"><MathText text={activeQuestion.text} diagramsText={activeQuestion.diagrams} /></div>
+                <div className="break-words [overflow-wrap:anywhere] whitespace-normal leading-relaxed"><MathText text={activeQuestion.text} diagramsText={activeQuestion.diagrams} /></div>
               </div>
             </div>
 
             {/* Resizer Divider */}
-            <div 
+            <div
               onPointerDown={handlePointerDown}
               className="h-3 sm:h-2 bg-slate-200/50 dark:bg-slate-700/50 hover:bg-slate-300 dark:hover:bg-slate-600 active:bg-blue-300 dark:active:bg-blue-700 cursor-row-resize shrink-0 flex justify-center items-center group transition-colors touch-none"
             >
@@ -685,7 +685,7 @@ export default function ExamScreen({
             </div>
 
             {/* Answer Options or Numerical Input */}
-            <div 
+            <div
               style={{ height: `${100 - questionHeight}%` }}
               className="overflow-y-auto overflow-x-hidden p-4 sm:p-6 bg-slate-50/50 dark:bg-[#1e2330]/50"
             >
@@ -697,7 +697,7 @@ export default function ExamScreen({
                     </label>
                     <textarea
                       rows={2}
-                      value={session.answers[activeQuestion.id] ?? ''}
+                      value={String(session.answers[activeQuestion.id] ?? '')}
                       onChange={(e) => {
                         const val = e.target.value.replace(/[^0-9-]/g, '');
                         if (val === '' || val === '-' || !isNaN(parseInt(val, 10))) {
@@ -743,7 +743,7 @@ export default function ExamScreen({
                           </div>
                         )}
 
-                        <div className={`text-sm leading-relaxed flex-1 min-w-0 max-w-full overflow-x-hidden break-words whitespace-normal ${isSelected ? 'text-blue-900 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-200'}`}>
+                        <div className={`text-sm leading-relaxed flex-1 min-w-0 max-w-full overflow-x-hidden break-words [overflow-wrap:anywhere] whitespace-normal ${isSelected ? 'text-blue-900 dark:text-blue-300 font-bold' : 'text-slate-700 dark:text-slate-200'}`}>
                           <MathText text={optionStr} diagramsText={activeQuestion.diagrams} />
                         </div>
                       </button>
@@ -817,8 +817,8 @@ export default function ExamScreen({
 
         {/* Right Pane Slider (Mobile) / Sidebar (Desktop) */}
         {showMobileQuestionsPane && (
-          <div 
-            className="fixed inset-0 bg-black/50 z-30 lg:hidden" 
+          <div
+            className="fixed inset-0 bg-black/50 z-30 lg:hidden"
             onClick={() => setShowMobileQuestionsPane(false)}
           />
         )}

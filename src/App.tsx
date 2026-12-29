@@ -936,7 +936,7 @@ export default function App() {
   const handleRetryExam = () => {
     if (activeExam) {
       const freshSession: ExamSession = {
-        paperId: activeExam.id,
+        paperId: Number(activeExam.id) || 0, // Exam.id is String(paperId); AI exams ("ai-focus-…") use 0
         answers: {},
         statuses: {},
         timeSpent: {},

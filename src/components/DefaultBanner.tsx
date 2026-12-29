@@ -34,10 +34,10 @@ export default function DefaultBanner({
         <div className="flex items-center gap-2 mb-1 sm:mb-2">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider bg-blue-500/20 text-blue-300 border border-blue-400/30 backdrop-blur-sm">
             <span className="material-symbols-outlined text-[13px] text-cyan-400">verified</span>
-            <span>Official ExamSimula Marketplace</span>
+            <span>ExamSimula Marketplace</span>
           </span>
           <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-200 border border-indigo-400/30">
-            NTA Pattern Series
+            CBT Practice Series
           </span>
         </div>
 
@@ -46,7 +46,7 @@ export default function DefaultBanner({
         </h2>
 
         <p className="text-[11px] sm:text-xs md:text-sm text-slate-300 font-medium leading-snug line-clamp-1 sm:line-clamp-2 mt-0.5 sm:mt-1 max-w-xl">
-          Authentic full mocks and chapter-wise question papers curated by premier educators. Experience the real NTA test interface with instant AI analytics.
+          Full mocks and chapter-wise question papers curated by premier educators. Practice in a computer-based test environment with instant AI analytics.
         </p>
       </div>
 
